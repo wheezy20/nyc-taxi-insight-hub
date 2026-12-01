@@ -53,6 +53,8 @@ docker compose ps               # all services healthy (MinIO has no shell for a
 | Superset | http://localhost:8088 | `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD` |
 | Assistant | http://localhost:8000 | none (local demo) |
 | MinIO console | http://localhost:9001 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` |
+| Grafana (optional `ops` profile, section 13) | http://localhost:3000 | `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` |
+| Prometheus (optional `ops` profile) | http://localhost:9090 | none (local only) |
 
 **Smaller demonstration dataset:** `DEMO_SAMPLE_FRACTION` in `.env` (default `0.1`) loads a deterministic every-k-th-row sample of each month; `sample_weight` scales volumes back to full-population estimates. Set `1.0` for full data on a larger machine. For offline development, `tests/fixtures/make_bronze_fixture.py` builds a synthetic six-month bronze layer with planted defects.
 
