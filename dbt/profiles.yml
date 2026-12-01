@@ -1,0 +1,12 @@
+nyc_taxi:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('PGHOST', 'postgres') }}"
+      port: 5432
+      user: transformer
+      password: "{{ env_var('TRANSFORMER_PASSWORD') }}"
+      dbname: warehouse
+      schema: silver
+      threads: 4

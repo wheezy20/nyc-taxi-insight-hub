@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Taxi Insight Hub - Assistant</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e3dc; --accent:#0f6e56; --warn:#a15c07; --bad:#a32d2d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  .pill { font-size:12px; padding:3px 9px; border-radius:999px; background:#eef6f2; color:var(--accent); border:1px solid #cfe6dc; }
+  .pill.off { background:#fdf0ef; color:var(--bad); border-color:#f3cfcc; }
+  nav button { background:none; border:none; padding:8px 12px; font-size:14px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
+  nav button.on { color:var(--ink); border-color:var(--accent); }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  textarea, input, select { font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea { width:100%; min-height:64px; resize:vertical; }
+  button.primary { background:var(--accent); color:#fff; border:none; padding:9px 16px; border-radius:8px; cursor:pointer; font-size:14px; }
+  button.ghost { background:#fff; border:1px solid var(--line); padding:8px 12px; border-radius:8px; cursor:pointer; }
+  .chips span { display:inline-block; font-size:12px; margin:2px 4px 2px 0; padding:3px 8px; border-radius:6px; background:#f1efe8; }
+  .msg { border-left:3px solid var(--line); padding:6px 12px; margin:12px 0; }
+  .msg.user { border-color:#888; color:#333; }
+  .msg.bot.unsupported, .msg.bot.rejected, .msg.bot.error { border-color:var(--bad); }
+  .msg.bot.clarify, .msg.bot.empty { border-color:var(--warn); }
+  .msg.bot.answered { border-color:var(--accent); }
+  table { border-collapse:collapse; font-size:13px; margin:8px 0; width:100%; }
+  th, td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  details { margin-top:6px; font-size:13px; }
+  summary { cursor:pointer; color:var(--muted); }
+  pre { background:#f7f7f5; padding:10px; border-radius:8px; overflow:auto; font-size:12px; max-height:320px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .warn { color:var(--warn); font-size:13px; }
+  .hide { display:none; }
+  .examples button { font-size:12px; margin:3px 4px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NYC Taxi Insight Hub</h1>
+  <span id="st-model" class="pill">model ...</span>
+  <span id="st-wh" class="pill">warehouse ...</span>
+  <nav><button id="tab-ask" class="on" onclick="tab('ask')">Ask a question</button><button id="tab-rep" onclick="tab('rep')">Report and dashboard builder</button></nav>
+</header>
+<main>
+<section id="pane-ask">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><b>Active analysis</b> <span class="muted" id="sid"></span></div>
+      <div class="row"><label class="muted">Prompt variant <select id="variant"><option>v3_guarded</option><option>v2_catalogue</option><option>v1_minimal</option></select></label>
+      <button class="ghost" onclick="resetSession()">New analysis (reset)</button></div>
+    </div>
+    <div id="active" class="chips muted">No active filters.</div>
+  </div>
+  <div class="card">
+    <textarea id="q" placeholder="e.g. Which pickup zones had the biggest drop in trips last month, and was revenue affected too?"></textarea>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <div class="examples">
+        <button class="ghost" onclick="ex(this)">How many trips were there in March 2025?</button>
+        <button class="ghost" onclick="ex(this)">Which pickup zones had the biggest drop in trips last month, and was revenue affected too?</button>
+        <button class="ghost" onclick="ex(this)">Only Manhattan</button>
+        <button class="ghost" onclick="ex(this)">What do drivers earn per shift?</button>
+      </div>
+      <button class="primary" onclick="askQ()">Ask</button>
+    </div>
+  </div>
+  <div id="thread"></div>
+</section>
+
+<section id="pane-rep" class="hide">
+  <div class="card">
+    <b>Describe the report or dashboard</b>
+    <textarea id="rq">Create a weekly demand report for Manhattan and add a chart comparing airport trips this month with last month.</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="primary" onclick="planReport()">Draft report</button></div>
+    <p class="muted">The assistant drafts a specification, runs governed queries for a preview, and creates an <b>unpublished draft</b> in Superset. Nothing is published until you confirm.</p>
+  </div>
+  <div id="rep"></div>
+</section>
+</main>
+<script>
+let SID = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function tab(t){ for (const x of ["ask","rep"]) { $("pane-"+x).classList.toggle("hide", x!==t); $("tab-"+x).classList.toggle("on", x===t);} }
+function ex(b){ $("q").value = b.textContent; askQ(); }
+async function post(url, body){ const r = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); return r.json(); }
+function table(rows){
+  if(!rows || !rows.length) return "<p class='muted'>No rows.</p>";
+  const cols = Object.keys(rows[0]);
+  const fmt = v => typeof v === "number" ? (Math.abs(v) < 1 && v !== 0 ? v.toFixed(4) : v.toLocaleString(undefined,{maximumFractionDigits:2})) : esc(v);
+  return "<table><tr>"+cols.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+rows.slice(0,25).map(r=>"<tr>"+cols.map(c=>"<td>"+fmt(r[c])+"</td>").join("")+"</tr>").join("")+"</table>";
+}
+function renderActive(ctx){
+  if(!ctx){ $("active").innerHTML = "No active filters."; return; }
+  const parts = [];
+  (ctx.metrics||[]).forEach(m=>parts.push("<span>metric: "+esc(m)+"</span>"));
+  (ctx.group_by||[]).forEach(g=>parts.push("<span>by: "+esc(g)+"</span>"));
+  (ctx.filters||[]).forEach(f=>parts.push("<span>"+esc(f.field)+" = "+esc(f.values.join(" / "))+"</span>"));
+  if(ctx.date_range) parts.push("<span>dates: "+esc(ctx.date_range.start)+" to "+esc(ctx.date_range.end)+" (excl.)</span>");
+  if(ctx.comparison && ctx.comparison!=="none") parts.push("<span>vs: "+esc(ctx.comparison)+"</span>");
+  $("active").innerHTML = parts.join("") || "No active filters.";
+}
+async function askQ(){
+  const q = $("q").value.trim(); if(!q) return;
+  $("thread").insertAdjacentHTML("afterbegin", "<div class='card' id='pending'><div class='msg user'>"+esc(q)+"</div><p class='muted'>Planning, validating and querying...</p></div>");
+  let r;
+  try { r = await post("/api/ask", {question:q, session_id:SID, variant:$("variant").value}); }
+  catch(e){ r = {status:"error", message:"Assistant API unreachable."}; }
+  $("pending")?.remove();
+  SID = r.session_id || SID; $("sid").textContent = SID ? "session "+SID : "";
+  renderActive(r.active_context);
+  let h = "<div class='card'><div class='msg user'>"+esc(q)+"</div><div class='msg bot "+esc(r.status)+"'>";
+  if(r.warning) h += "<p class='warn'>"+esc(r.warning)+"</p>";
+  if(r.narrative) h += "<p>"+esc(r.narrative.narrative)+"</p>";
+  if(r.message) h += "<p>"+esc(r.message)+"</p>";
+  if(r.result) h += table(r.result.rows);
+  if(r.narrative && r.narrative.follow_up_question) h += "<p class='muted'>Suggested next question: <a href='#' onclick=\"$('q').value=this.textContent;askQ();return false\">"+esc(r.narrative.follow_up_question)+"</a></p>";
+  if(r.narrative && r.narrative.suggested_chart) h += "<p class='muted'>Suggested chart: "+esc(r.narrative.suggested_chart)+"</p>";
+  if(r.limitations) h += "<p class='warn'>Limitations: "+esc(r.limitations.join(" "))+"</p>";
+  h += "</div>";
+  if(r.provenance){
+    const p = r.provenance;
+    h += "<details open><summary>Provenance (metric definitions, period, refresh, filters)</summary><ul class='muted'>";
+    for(const [m,d] of Object.entries(p.metrics)) h += "<li><b>"+esc(d.label)+"</b> ("+esc(m)+")"+(d.is_proxy?" <i>proxy/estimate</i>":"")+": <code>"+esc(d.formula)+"</code>. Applies to: "+esc(d.filters)+". Owner: "+esc(d.owner)+"</li>";
+    h += "<li>Source: "+esc(p.source)+"</li><li>Source period: "+esc(p.source_period.join(" to "))+" (data available "+esc(p.data_available.join(" to "))+")</li><li>Last refreshed: "+esc(p.last_refreshed)+"</li><li>Filters: "+esc(JSON.stringify(p.filters))+"</li></ul></details>";
+    h += "<details><summary>Governed SQL executed (read-only ai_reader)</summary><pre>"+esc(p.queries.map(x=>x.sql+"\n-- params: "+x.params.join(", ")+" ("+x.ms+" ms)").join("\n\n"))+"</pre></details>";
+  }
+  if(r.plan) h += "<details><summary>Structured plan from the LLM ("+esc(r.planner||"")+", "+esc(r.prompt_variant)+")</summary><pre>"+esc(JSON.stringify(r.plan,null,2))+"</pre></details>";
+  if(r.validation_error) h += "<details open><summary>Validation error</summary><pre>"+esc(r.validation_error)+"</pre></details>";
+  if(r.trace) h += "<details><summary>Raw model output and validation attempts</summary><pre>"+esc(JSON.stringify(r.trace,null,2))+"</pre></details>";
+  $("thread").insertAdjacentHTML("afterbegin", h+"</div>");
+}
+async function resetSession(){ if(SID) await post("/api/session/reset",{session_id:SID}); SID=null; $("sid").textContent=""; renderActive(null); $("thread").innerHTML="<p class='muted'>New analysis started. Previous filters cleared.</p>"; }
+async function planReport(){
+  $("rep").innerHTML = "<div class='card muted'>Drafting specification, running governed queries and creating a Superset draft...</div>";
+  const r = await post("/api/report/plan", {request:$("rq").value, variant:$("variant").value});
+  let h = "<div class='card'><b>Status: "+esc(r.status)+"</b>";
+  if(r.message) h += "<p>"+esc(r.message)+"</p>";
+  if(r.validation_error) h += "<pre>"+esc(r.validation_error)+"</pre>";
+  if(r.spec) h += "<details open><summary>Generated specification (ReportRequest)</summary><pre>"+esc(JSON.stringify(r.spec,null,2))+"</pre></details>";
+  if(r.data_summary) h += "<p class='muted'>Data summary: "+esc(JSON.stringify(r.data_summary))+"</p>";
+  if(r.limitation) h += "<p class='warn'>"+esc(r.limitation)+"</p>";
+  if(r.narrative) h += "<p>"+esc(r.narrative.narrative)+"</p>";
+  (r.preview||[]).forEach(p => { h += "<h4>"+esc(p.chart.title)+" <span class='muted'>("+esc(p.chart.chart_type)+")</span></h4>"+table(p.rows); });
+  if(r.superset){
+    if(r.superset.url) h += "<p>Draft dashboard (unpublished): <a target='_blank' href='"+esc(r.superset.url)+"'>"+esc(r.superset.url)+"</a></p>";
+    if(r.superset.error) h += "<p class='warn'>"+esc(r.superset.error)+"</p>";
+  }
+  if(r.draft_id){
+    h += "<div class='card' style='background:#fbfaf6'><label><input type='checkbox' id='confirm'> I have reviewed the specification, preview and data summary and want to publish.</label><br><label><input type='checkbox' id='replace'> Replace an existing dashboard with the same title</label><div class='row' style='margin-top:8px'><button class='primary' onclick=\"publish('"+r.draft_id+"')\">Publish dashboard</button><span id='pubres' class='muted'></span></div></div>";
+  }
+  $("rep").innerHTML = h+"</div>";
+}
+async function publish(id){
+  const r = await post("/api/report/publish", {draft_id:id, confirm:$("confirm").checked, replace_existing:$("replace").checked});
+  $("pubres").textContent = r.status+": "+(r.message || r.url || "");
+}
+(async()=>{ try{ const s = await (await fetch("/api/status")).json();
+  $("st-model").textContent = s.model.reachable ? ("model "+s.model.model+(s.model.model_pulled?"":" (not pulled)")) : "model offline (fallback planner)";
+  $("st-model").classList.toggle("off", !s.model.reachable || !s.model.model_pulled);
+  $("st-wh").textContent = s.warehouse.reachable ? ("data "+s.warehouse.data.join(" to ")+" | refreshed "+String(s.warehouse.last_refreshed).slice(0,16)) : "warehouse offline";
+  $("st-wh").classList.toggle("off", !s.warehouse.reachable);
+} catch(e){} })();
+</script>
+</body>
+</html>

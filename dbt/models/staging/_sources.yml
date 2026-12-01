@@ -1,0 +1,32 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Raw TLC records loaded by airflow/dags/include/ingest.py (immutable, source-aligned).
+    schema: bronze
+    tables:
+      - name: yellow_trips
+        description: One row per source record, plus ingestion metadata. Month-partitioned by _source_month.
+        loaded_at_field: _ingested_at
+        freshness:
+          warn_after: {count: 35, period: day}
+          error_after: {count: 70, period: day}
+        columns:
+          - name: _row_id
+            data_tests: [unique, not_null]
+          - name: _batch_id
+            data_tests: [not_null]
+          - name: _source_month
+            data_tests: [not_null]
+      - name: taxi_zone_lookup
+        description: TLC taxi zone reference (265 zones).
+        columns:
+          - name: locationid
+            data_tests: [unique, not_null]
+  - name: ops
+    schema: ops
+    tables:
+      - name: ingestion_manifest
+        description: One row per ingestion attempt (status, counts, checksum, schema hash).
+      - name: pipeline_run_signals
+        description: Operational signals written by the Airflow record_signals task.

@@ -1,0 +1,24 @@
+version: 2
+models:
+  - name: trips
+    description: >
+      CERTIFIED dataset. Star schema pre-joined with business-friendly names. The only trip-level
+      table Superset (superset_reader) and the AI assistant (ai_reader) can query.
+    columns:
+      - name: trip_key
+        data_tests: [unique, not_null]
+      - name: sample_weight
+        description: 1 / sample_fraction of the ingestion batch; scales sampled volumes to full volume.
+        data_tests: [not_null]
+  - name: data_freshness
+    description: Last refreshed timestamp, latest source month and its completeness.
+  - name: quality_summary
+    description: Record counts by month, quality status and primary issue.
+  - name: reconciliation_bronze_silver
+    description: Bronze vs silver vs gold row counts and money per month.
+    columns:
+      - name: row_counts_reconcile
+        data_tests:
+          - accepted_values: {values: [true], quote: false}
+  - name: monthly_kpis
+    description: Governed metrics at month grain, reference values for cross-surface consistency checks.

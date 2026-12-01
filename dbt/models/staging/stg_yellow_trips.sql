@@ -1,0 +1,28 @@
+-- Staging: rename + explicit types only. No rows removed, no business rules.
+select
+    _row_id                                  as source_row_id,
+    _batch_id                                as source_batch_id,
+    _source_file                             as source_file,
+    _source_month                            as source_month,
+    _ingested_at                             as ingested_at,
+    vendorid::int                            as vendor_id,
+    tpep_pickup_datetime::timestamp          as pickup_at,
+    tpep_dropoff_datetime::timestamp         as dropoff_at,
+    passenger_count::int                     as passenger_count,
+    round(trip_distance::numeric, 2)         as trip_distance_mi,
+    ratecodeid::int                          as rate_code_id,
+    store_and_fwd_flag,
+    pulocationid::int                        as pickup_location_id,
+    dolocationid::int                        as dropoff_location_id,
+    payment_type::int                        as payment_type,
+    {{ money('fare_amount') }}               as fare_amount,
+    {{ money('extra') }}                     as extra_amount,
+    {{ money('mta_tax') }}                   as mta_tax,
+    {{ money('tip_amount') }}                as tip_amount,
+    {{ money('tolls_amount') }}              as tolls_amount,
+    {{ money('improvement_surcharge') }}     as improvement_surcharge,
+    {{ money('congestion_surcharge') }}      as congestion_surcharge,
+    {{ money('airport_fee') }}               as airport_fee,
+    {{ money('cbd_congestion_fee') }}        as cbd_congestion_fee,
+    {{ money('total_amount') }}              as total_amount
+from {{ source('bronze', 'yellow_trips') }}

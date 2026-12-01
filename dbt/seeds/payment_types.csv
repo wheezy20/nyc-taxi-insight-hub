@@ -1,0 +1,8 @@
+payment_type_key,payment_type_name,is_card,tips_recorded
+0,Flex fare,false,false
+1,Credit card,true,true
+2,Cash,false,false
+3,No charge,false,false
+4,Dispute,false,false
+5,Unknown,false,false
+6,Voided trip,false,false

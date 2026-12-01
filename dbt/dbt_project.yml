@@ -1,0 +1,43 @@
+name: nyc_taxi
+version: "1.0.0"
+config-version: 2
+profile: nyc_taxi
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  airport_zone_ids: [1, 132, 138]           # Newark (EWR), JFK, LaGuardia
+  emission_factor_kg_per_mile: 0.40         # EPA avg passenger vehicle ~400 g CO2/mile (ESTIMATE)
+  max_trip_minutes: 180
+  max_speed_mph: 80
+  max_distance_miles: 100
+
+models:
+  nyc_taxi:
+    staging:
+      +schema: silver
+      +materialized: view
+    silver:
+      +schema: silver
+    gold:
+      +schema: gold
+    analytics:
+      +schema: analytics
+      +materialized: table
+      +grants:
+        select: ["superset_reader", "ai_reader"]
+    semantic:
+      +schema: gold
+
+seeds:
+  nyc_taxi:
+    +schema: gold
+    metric_catalogue:
+      +schema: analytics
+      +grants:
+        select: ["superset_reader", "ai_reader"]

@@ -1,0 +1,117 @@
+version: 2
+# dbt Semantic Layer (MetricFlow) definitions. dbt-core parses and validates these.
+# LIMITATION: querying them needs dbt-metricflow / dbt Cloud; Superset has no native MetricFlow
+# connector. FALLBACK: the same formulas live in analytics.metric_catalogue, which Superset
+# dataset metrics and the AI assistant both use. See docs/metric_catalogue.md.
+models:
+  - name: metricflow_time_spine
+    description: Daily time spine required by MetricFlow.
+
+semantic_models:
+  - name: trips
+    description: Certified trips dataset (analytics.trips).
+    model: ref('trips')
+    defaults:
+      agg_time_dimension: pickup_date
+    entities:
+      - name: trip
+        type: primary
+        expr: trip_key
+    dimensions:
+      - name: pickup_date
+        type: time
+        type_params: {time_granularity: day}
+      - name: pickup_borough
+        type: categorical
+      - name: pickup_zone
+        type: categorical
+      - name: dropoff_borough
+        type: categorical
+      - name: day_type
+        type: categorical
+      - name: day_part
+        type: categorical
+      - name: payment_type_name
+        type: categorical
+      - name: rate_code_name
+        type: categorical
+      - name: is_valid_trip
+        type: categorical
+      - name: is_airport_trip
+        type: categorical
+    measures:
+      - name: trip_weight
+        agg: sum
+        expr: "case when is_valid_trip then sample_weight else 0 end"
+      - name: all_record_weight
+        agg: sum
+        expr: sample_weight
+      - name: revenue
+        agg: sum
+        expr: "case when is_valid_trip then total_amount * sample_weight else 0 end"
+      - name: fare_sum_valid
+        agg: average
+        expr: "case when is_valid_trip then fare_amount end"
+      - name: card_tip_avg
+        agg: average
+        expr: "case when is_valid_trip and payment_type_name = 'Credit card' then tip_amount end"
+      - name: card_tips
+        agg: sum
+        expr: "case when is_valid_trip and payment_type_name = 'Credit card' then tip_amount end"
+      - name: card_fares
+        agg: sum
+        expr: "case when is_valid_trip and payment_type_name = 'Credit card' then fare_amount end"
+      - name: distance_avg
+        agg: average
+        expr: "case when is_valid_trip then trip_distance_mi end"
+      - name: duration_avg
+        agg: average
+        expr: "case when is_valid_trip then duration_min end"
+      - name: revenue_with_distance
+        agg: sum
+        expr: "case when is_valid_trip and trip_distance_mi > 0 then total_amount * sample_weight else 0 end"
+      - name: miles
+        agg: sum
+        expr: "case when is_valid_trip and trip_distance_mi > 0 then trip_distance_mi * sample_weight else 0 end"
+      - name: active_hours
+        agg: count_distinct
+        expr: "case when is_valid_trip then pickup_hour_ts end"
+      - name: airport_trip_weight
+        agg: sum
+        expr: "case when is_valid_trip and is_airport_trip then sample_weight else 0 end"
+      - name: cbd_fee
+        agg: sum
+        expr: "case when is_valid_trip then cbd_congestion_fee * sample_weight else 0 end"
+
+metrics:
+  # helper (building-block) metrics used by the ratio metrics below
+  - {name: card_tips, label: Card tips, type: simple, type_params: {measure: card_tips}, description: "Helper."}
+  - {name: card_fares, label: Card fares, type: simple, type_params: {measure: card_fares}, description: "Helper."}
+  - {name: revenue_with_distance, label: Revenue (distance > 0), type: simple, type_params: {measure: revenue_with_distance}, description: "Helper."}
+  - {name: miles, label: Miles, type: simple, type_params: {measure: miles}, description: "Helper."}
+  - {name: active_hours, label: Active hours, type: simple, type_params: {measure: active_hours}, description: "Helper."}
+  - {name: all_records, label: All records, type: simple, type_params: {measure: all_record_weight}, description: "Helper."}
+  - {name: trips, label: Trips, type: simple, type_params: {measure: trip_weight},
+     description: "Valid trips, scaled by sample_weight."}
+  - {name: total_revenue, label: Total revenue, type: simple, type_params: {measure: revenue},
+     description: "Sum of total_amount incl. tolls, tips (card), surcharges, airport and CBD fees. Valid trips."}
+  - {name: avg_fare, label: Average fare, type: simple, type_params: {measure: fare_sum_valid},
+     description: "Mean fare_amount, valid trips."}
+  - {name: avg_tip, label: Average tip (card), type: simple, type_params: {measure: card_tip_avg},
+     description: "Mean tip on credit-card trips only (cash tips not recorded)."}
+  - {name: tip_rate, label: Tip rate (card), type: ratio, type_params: {numerator: card_tips, denominator: card_fares},
+     description: "Card tips / card fares. Proxy."}
+  - {name: avg_distance, label: Average distance, type: simple, type_params: {measure: distance_avg},
+     description: "Mean miles, valid trips."}
+  - {name: avg_duration, label: Average duration, type: simple, type_params: {measure: duration_avg},
+     description: "Mean minutes, valid trips."}
+  - {name: revenue_per_mile, label: Revenue per mile, type: ratio, type_params: {numerator: revenue_with_distance, denominator: miles},
+     description: "Revenue / miles for valid trips with distance > 0."}
+  - {name: trips_per_active_hour, label: Trips per active hour, type: ratio, type_params: {numerator: trips, denominator: active_hours},
+     description: "Valid trips / distinct pickup hours with activity. Demand-intensity proxy."}
+  - {name: airport_trips, label: Airport trips, type: simple, type_params: {measure: airport_trip_weight},
+     description: "Valid trips touching JFK, LGA or EWR zones or airport rate codes."}
+  - {name: congestion_fee_revenue, label: Congestion fee revenue, type: simple, type_params: {measure: cbd_fee},
+     description: "Sum of cbd_congestion_fee (from Jan 2025)."}
+  - {name: valid_trip_rate, label: Valid-trip rate, type: ratio, type_params: {numerator: trips, denominator: all_records},
+     description: "Share of all records that are valid."}

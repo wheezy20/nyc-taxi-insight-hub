@@ -1,0 +1,22 @@
+version: 2
+models:
+  - name: stg_yellow_trips
+    description: Bronze trips renamed and typed. One row per bronze row.
+    columns:
+      - name: source_row_id
+        data_tests: [unique, not_null]
+  - name: stg_taxi_zones
+    description: Zone lookup, typed.
+  - name: slv_trips
+    description: >
+      Silver trips with quality flags. Records are never deleted. quality_status is 'invalid'
+      (hard defect, excluded from approved metrics), 'suspicious' (soft defect, kept) or 'valid'.
+    columns:
+      - name: source_row_id
+        data_tests: [unique, not_null]
+      - name: quality_status
+        data_tests:
+          - not_null
+          - accepted_values: {values: ['valid', 'suspicious', 'invalid']}
+      - name: primary_issue
+        description: First hard defect found, else first soft defect, else null.

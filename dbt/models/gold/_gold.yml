@@ -1,0 +1,89 @@
+version: 2
+models:
+  - name: fct_trip
+    description: "Fact table. Grain: one source taxi trip record. Keeps invalid records; approved metrics filter is_valid_trip."
+    columns:
+      - name: trip_key
+        description: Surrogate key, md5 of source_row_id (stable across rebuilds).
+        data_tests: [unique, not_null]
+      - name: source_row_id
+        description: Degenerate key back to bronze._row_id (batch_id:row_number).
+        data_tests: [unique, not_null]
+      - name: source_batch_id
+        data_tests: [not_null]
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_date'), field: date_key}
+      - name: time_key
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_time'), field: time_key}
+      - name: pickup_zone_key
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_pickup_zone'), field: pickup_zone_key}
+      - name: dropoff_zone_key
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_dropoff_zone'), field: dropoff_zone_key}
+      - name: payment_type_key
+        data_tests:
+          - not_null
+          - accepted_values: {values: [0, 1, 2, 3, 4, 5, 6], quote: false}
+          - relationships: {to: ref('dim_payment_type'), field: payment_type_key}
+      - name: rate_code_key
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_rate_code'), field: rate_code_key}
+      - name: quality_status
+        data_tests:
+          - accepted_values: {values: ['valid', 'suspicious', 'invalid']}
+      - name: total_amount
+        description: Business assertion - approved (valid) trips never carry negative money.
+        data_tests:
+          - expression_is_true:
+              expression: "total_amount >= 0"
+              where: "is_valid_trip"
+      - name: duration_min
+        data_tests:
+          - expression_is_true:
+              expression: "duration_min > 0 and duration_min <= 180"
+              where: "is_valid_trip"
+  - name: dim_date
+    description: Calendar 2000-2030 with US/NYC holidays and weekday/weekend/holiday day_type.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+  - name: dim_time
+    description: Hour of day with service period (AM peak, Midday, PM peak, Evening, Late night).
+    columns:
+      - name: time_key
+        data_tests: [unique, not_null]
+  - name: dim_zone
+    description: Conformed TLC zone dimension with airport and area_group classification.
+    columns:
+      - name: zone_key
+        data_tests: [unique, not_null]
+  - name: dim_pickup_zone
+    description: Role-playing view of dim_zone for pickups.
+    columns:
+      - name: pickup_zone_key
+        data_tests: [unique, not_null]
+  - name: dim_dropoff_zone
+    description: Role-playing view of dim_zone for drop-offs.
+    columns:
+      - name: dropoff_zone_key
+        data_tests: [unique, not_null]
+  - name: dim_payment_type
+    columns:
+      - name: payment_type_key
+        data_tests: [unique, not_null]
+  - name: dim_rate_code
+    columns:
+      - name: rate_code_key
+        data_tests: [unique, not_null]
+  - name: dim_vendor
+    columns:
+      - name: vendor_key
+        data_tests: [unique, not_null]

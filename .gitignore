@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.pyc
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+data/raw/
+*.parquet
+!data/sample/*.parquet
+.venv/
+app/logs/
+.DS_Store
+*.zip
+docs/evidence/*.mov

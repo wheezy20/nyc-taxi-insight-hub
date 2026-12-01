@@ -1,0 +1,8 @@
+rate_code_key,rate_code_name,is_airport_rate
+1,Standard rate,false
+2,JFK,true
+3,Newark,true
+4,Nassau or Westchester,false
+5,Negotiated fare,false
+6,Group ride,false
+99,Unknown,false
