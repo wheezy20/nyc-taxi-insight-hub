@@ -27,3 +27,5 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Q9 | q9_answer_march_trips_provenance.png | answer with provenance, governed SQL, plan |
 | Q9 / Q10 | q9_followup_only_manhattan_f4_claim.png | follow-up with active filter; shows failure F4 (unsupported comparison claim) |
 | Q10 | q10_f3_narrative_withheld_million.png | failure F3: correct narrative withheld by over-strict number check |
+| Ops (optional) | ops_prometheus_targets_all_up.png | Prometheus targets all UP: cadvisor, 11 compose containers, postgres exporter |
+| Ops (optional) | ops_grafana_platform_health.png | Grafana Platform health dashboard: Postgres up, CPU and memory per service, memory vs limits, connections |

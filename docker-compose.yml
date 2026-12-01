@@ -156,9 +156,127 @@ services:
       - ollama_models:/root/.ollama
     mem_limit: 5g
 
+  # ---------------------------------------------------------------------------
+  # Optional observability and backup layer. Not started by `docker compose up -d`.
+  # Enable with: docker compose --profile ops up -d      (see docs/observability.md)
+  # Total extra memory ceiling about 1.2 GB; typical use is well under that.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["ops"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    ports: ["9090:9090"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus_data:/prometheus
+      # Read-only container discovery (docker_sd_configs) to label cAdvisor
+      # series with compose service names. group 0 can read the socket.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    group_add: ["0"]
+    depends_on: [postgres-exporter, cadvisor]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 384m
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    profiles: ["ops"]
+    # Only the monitoring credentials are passed in (no env_file: the exporter
+    # never sees the other secrets). Role is created by
+    # infra/postgres/manual/10_monitoring_role.sql and holds pg_monitor only.
+    environment:
+      DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: monitoring
+      DATA_SOURCE_PASS: ${PG_MONITOR_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 64m
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.53.0   # multi-arch, runs natively on arm64
+    profiles: ["ops"]
+    # Docker Desktop's containerd image store breaks cAdvisor's docker handler
+    # ("failed to identify the read-write layer ID"), so cAdvisor reads the raw
+    # cgroups (/docker/<container id>) and Prometheus maps ids to compose
+    # service names via docker_sd_configs (see infra/prometheus/prometheus.yml).
+    command:
+      - --housekeeping_interval=30s
+      - --docker_only=false
+      - --raw_cgroup_prefix_whitelist=/docker/
+      - --store_container_labels=false
+      - --disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl,advtcp,process,network
+    privileged: true
+    devices: ["/dev/kmsg"]
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    restart: unless-stopped
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: ["ops"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/platform_health.json
+    ports: ["3000:3000"]
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prometheus]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 256m
+
+  backup:
+    image: postgres:16
+    profiles: ["ops"]
+    # Daily pg_dump of warehouse into the pg_backups volume, newest 7 kept.
+    # Manual run: docker compose --profile ops exec backup bash /usr/local/bin/backup.sh once
+    entrypoint: ["/bin/bash", "/usr/local/bin/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: warehouse
+      PGUSER: ${POSTGRES_SUPERUSER}
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-7}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+    volumes:
+      - ./infra/backup/backup.sh:/usr/local/bin/backup.sh:ro
+      - pg_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
+
 volumes:
   pg_data:
   minio_data:
   airflow_logs:
   superset_home:
   ollama_models:
+  prometheus_data:
+  grafana_data:
+  pg_backups:

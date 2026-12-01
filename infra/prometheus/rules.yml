@@ -1,0 +1,36 @@
+# Recording rules: per-compose-service CPU and memory from cAdvisor raw cgroups.
+# See the "containers" job in prometheus.yml for why the join is needed.
+groups:
+  - name: container_by_service
+    interval: 30s
+    rules:
+      # 1 per running compose container, labelled {id="/docker/<id>", service, container}
+      - record: container_service_info
+        expr: |
+          max by (id, service, container) (
+            label_replace(up{job="containers"}, "id", "/docker/$1", "container_id", "(.+)")
+          ) * 0 + 1
+
+      # CPU in cores (1.0 = one full core)
+      - record: service:container_cpu_usage_cores:rate2m
+        expr: |
+          sum by (service) (
+            rate(container_cpu_usage_seconds_total{job="cadvisor", id=~"/docker/[0-9a-f]+"}[2m])
+            * on (id) group_left (service) container_service_info
+          )
+
+      # Working-set memory in bytes (what the OOM killer and mem_limit act on)
+      - record: service:container_memory_working_set_bytes
+        expr: |
+          sum by (service) (
+            container_memory_working_set_bytes{job="cadvisor", id=~"/docker/[0-9a-f]+"}
+            * on (id) group_left (service) container_service_info
+          )
+
+      # mem_limit per service (0 when unlimited)
+      - record: service:container_spec_memory_limit_bytes
+        expr: |
+          sum by (service) (
+            container_spec_memory_limit_bytes{job="cadvisor", id=~"/docker/[0-9a-f]+"}
+            * on (id) group_left (service) container_service_info
+          )

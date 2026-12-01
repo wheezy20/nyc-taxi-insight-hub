@@ -119,6 +119,14 @@ docker compose cp tests/eval app:/tmp/eval && docker compose exec app python /tm
 * Superset row-level security (e.g. borough managers see their borough), a dedicated assistant service account, and SSO.
 * Join green taxi and FHV data plus the zone shapefile for maps and a fairer view of outer-borough demand.
 
+## 13. Optional observability and backup (`ops` profile)
+
+An opt-in layer that the default `docker compose up -d` never starts: Prometheus, postgres-exporter (read-only `pg_monitor` role), cAdvisor, Grafana with a provisioned **Platform health** dashboard (container CPU and memory per service, Postgres connections, database size, transaction rate), and a daily `pg_dump` of `warehouse` that keeps the last 7 dumps. It watches the platform, while `analytics.pipeline_health` keeps watching the data. Setup, the one-off monitoring-role script, backup and restore commands, and the reasons it sits behind a profile: [docs/observability.md](docs/observability.md).
+
+```bash
+docker compose --profile ops up -d     # Prometheus http://localhost:9090, Grafana http://localhost:3000
+```
+
 ## Repository layout
 
 ```
