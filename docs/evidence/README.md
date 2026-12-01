@@ -43,3 +43,4 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Q4 | q4_dbt_lineage_bronze_to_metrics.png | dbt docs lineage (+fct_trip+): bronze.yellow_trips to stg, silver, fct_trip, analytics.trips, the analytics models, singular tests and governed metrics (generated 1 Dec, 23 models) |
 | Q4 | q4_dbt_docs_fct_trip.png | dbt docs page for fct_trip: incremental, grain description, owner, columns and tests |
 | Q4 | q4_dbt_test_pass_77.txt | Current dbt test run, 1 Dec 10:23: PASS=77 WARN=0 ERROR=0 (replaces the earlier PASS=79 build screenshot as current evidence) |
+| Q9 / Q8 | q9_session_transcript.md, q9_session_transcript.json | Live 5-turn session plus reset, captured 1 Dec: answer with provenance, follow-up keeping context, wrong model narrative withheld (339,171 vs 3,391,710), injection blocked, invalid date rejected, unsupported refused with reason; full request/response JSON |
