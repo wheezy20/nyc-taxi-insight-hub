@@ -31,3 +31,10 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Ops (optional) | ops_grafana_platform_health.png | Grafana Platform health dashboard: Postgres up, CPU and memory per service, memory vs limits, connections |
 | Q7 / Q11 | q11_rls_rule.png | Superset row-level security rule: Manhattan pickups only, pickup_borough = 'Manhattan' |
 | Q7 / Q11 | q11_rls_manhattan_view.png | Logged in as manhattan_analyst (incognito): Geography dashboard shows Manhattan pickups only, borough filter has 1 option |
+| Q13 D1 | q13_d1_quality_trend_borough_change_exclusions.png | Valid-trip rate by week, borough contribution to change (2025-02 vs 2025-03), before vs after quality exclusions, So what panel |
+| Q13 D2 | q13_d2_three_month_baseline_falling_weeks.png | Monthly trips vs prior-three-month baseline; falling-demand weeks vs prior-four-week baseline |
+| Q13 D3 | q13_d3_dropoff_growth_decline_routes_by_period.png | Fastest-growing and fastest-declining drop-off zones; top routes by service period |
+| Q13 D3 | q13_d3_route_value_duration_distance_by_hour.png | High-revenue low-volume and high-volume low revenue-per-mile routes; duration and distance by hour for six busiest zones |
+| Q13 D4 | q13_d4_tip_rate_hour_borough_short_long_payment.png | Tip rate by hour and by borough (card); short vs long trips by payment type; payment type volume, fare, distance, duration |
+| Q13 D5 | q13_d5_valid_rate_borough_payment_month_quality_gate.png | Valid-trip rate by borough, payment type and month; month quality gate with pause decision |
+| Q13 D6 | q13_d6_zone_growth_gap_action_plan.png | Zones where demand grew faster than revenue; evidence-backed action plan with follow-up analyses |

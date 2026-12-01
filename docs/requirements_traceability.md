@@ -169,7 +169,7 @@ The full sub-question-to-chart map is in `docs/dashboards.md` "Sub-question cove
 | 5 | Decisions to pause | Month quality gate `decision` column *(new)* + rule in "So what?" | Done (all 6 months OK; Mar 2025 valid rate 94.4% against the 90% threshold) |
 | 6 City and Airport | Zones with demand growth but weak revenue growth | Zones where demand grew faster than revenue *(new)* | Done |
 | 6 | Three evidence-backed actions, each with a follow-up analysis | Action plan panel *(new)*; numbers computed from governed metrics at build time | Done |
-| All | Screenshots of the final dashboards | `q13_d1_*` to `q13_d6_*` | Partial: the screenshots predate the charts added on 1 Dec; new screenshots are needed |
+| All | Screenshots of the final dashboards | `q13_d1_*` to `q13_d6_*` (original rows) plus `q13_d1_quality_trend_borough_change_exclusions.png`, `q13_d2_three_month_baseline_falling_weeks.png`, `q13_d3_dropoff_growth_decline_routes_by_period.png`, `q13_d3_route_value_duration_distance_by_hour.png`, `q13_d4_tip_rate_hour_borough_short_long_payment.png`, `q13_d5_valid_rate_borough_payment_month_quality_gate.png`, `q13_d6_zone_growth_gap_action_plan.png` (charts added 1 Dec) | Done |
 
 ## Disclosed limitations (summary)
 
