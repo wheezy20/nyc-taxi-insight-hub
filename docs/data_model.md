@@ -86,12 +86,12 @@ erDiagram
 * **Full refresh** (`dbt build --full-refresh`) when a silver rule or threshold changes, a key mapping changes, the sample fraction changes, or a column is added to the fact.
 * Indexes: `fct_trip(trip_key unique, date_key, pickup_zone_key, source_month)`, `slv_trips(source_month, quality_status)`, `analytics.trips(pickup_date, pickup_borough, source_month)`, `dim_date(date_key unique)`, `dim_zone(zone_key unique)`.
 
-## dbt tests (56) and macros
+## dbt tests (77) and macros
 
 * Uniqueness and not-null on every key; `accepted_values` on quality_status, payment_type_key and the reconciliation flag; `relationships` from every fact foreign key to its dimension.
-* Business assertions: valid trips have `total_amount >= 0` and `0 < duration_min <= 180` (custom generic test `expression_is_true`); `assert_valid_trips_have_dropoff_after_pickup`; `assert_no_rows_lost_bronze_to_gold`; `assert_latest_month_quality_threshold` (warn below 90% valid).
+* Business assertions: valid trips have `total_amount >= 0` and `0 < duration_min <= 180` (custom generic test `expression_is_true`); `assert_valid_trips_have_dropoff_after_pickup`; `assert_no_rows_lost_bronze_to_gold`; `assert_latest_month_quality_threshold` (warn below 90% valid); `assert_derived_models_match_governed_kpis` (the derived analytics models `zone_growth`, `demand_vs_baseline`, `exclusion_impact` add up exactly to `monthly_kpis`).
 * Source freshness on `bronze.yellow_trips._ingested_at` (warn 35 days, error 70 days).
-* Macros: `money()` (one monetary typing rule for 10 columns), `surrogate_key()` (stable md5 keys), `safe_divide()`, `generate_schema_name()` (exact medallion schema names to match the roles), and the generic test `expression_is_true`.
+* Macros: `money()` (one monetary typing rule for 10 columns), `surrogate_key()` (stable md5 keys), `safe_divide()`, `generate_schema_name()` (exact medallion schema names to match the roles), `governed_metric()` (reads a metric's `formula_sql` from the `metric_catalogue` seed at run time, so derived analytics models reuse the governed formula byte for byte), and the generic test `expression_is_true`.
 
 ## Data dictionary: analytics.trips (certified dataset)
 

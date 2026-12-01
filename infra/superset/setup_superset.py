@@ -136,6 +136,24 @@ def hourly(metric, groupby, extra=None, fmt="SMART_NUMBER"):
             "rich_tooltip": True, "y_axis_format": fmt, "markerEnabled": True, "x_axis_sort_asc": True}
 
 
+def sorted_raw(cols, where, order, limit=15):
+    """Raw table on a derived analytics model (no pickup_date column): SQL filter + explicit sort.
+    order: list of (column, ascending)."""
+    fd = raw(cols, limit, [{"clause": "WHERE", "expressionType": "SQL", "sqlExpression": where}] if where else [])
+    fd["order_by_cols"] = [json.dumps([c, asc]) for c, asc in order]
+    return fd
+
+
+def no_date(fd):
+    """Drop the pickup_date window from a chart on a dataset that has no pickup_date column."""
+    fd["adhoc_filters"] = [f for f in fd["adhoc_filters"] if f.get("subject") != "pickup_date"]
+    return fd
+
+
+def sql_in(values):
+    return ", ".join("'" + str(v).replace("'", "''") + "'" for v in values)
+
+
 def pie(groupby, metric, extra=None):
     return {"viz_type": "pie", "groupby": [groupby], "metric": metric, "adhoc_filters": tf(extra),
             "show_labels": True, "label_type": "key_percent", "donut": True, "show_legend": True, "row_limit": 100}
@@ -194,7 +212,12 @@ def insights(db_id, cat):
                  "Which Manhattan zones explain most of the latest month-on-month change?"),
         "demand": (f"The single busiest slot is **{peak['day_type'].lower()} {peak['pickup_hour']:02d}:00** "
                    f"(~{f(peak['trips'])} trips over the window); weekend demand peaks at **{weekend_peak['pickup_hour']:02d}:00**, "
-                   f"so weekend capacity should shift later in the day than weekday capacity.",
+                   + ("so weekend capacity should shift later in the day than weekday capacity."
+                      if weekend_peak["pickup_hour"] > peak["pickup_hour"] else
+                      "so weekend capacity should start earlier in the day than weekday capacity."
+                      if weekend_peak["pickup_hour"] < peak["pickup_hour"] else
+                      f"the same hour as the busiest {peak['day_type'].lower()} slot, so weekend and weekday capacity "
+                      "should both centre on it (weekend volume is lower)."),
                    "Do airport trips peak at different hours from city trips enough to justify separate staffing?"),
         "geo": (f"The busiest zone-to-zone route is **{route['route']}** (~{f(route['trips'])} trips). Demand is highly "
                 f"concentrated: Manhattan pickups dominate, and outer-borough zones show low volume, which is a demand "
@@ -215,6 +238,104 @@ def insights(db_id, cat):
                  f"(2) review data feeds for the top invalid-record cause before using that month for policy; "
                  f"(3) monitor congestion-fee revenue by zone to test whether trip patterns shift.",
                  "What external data (wait times, FHV supply, events) is needed before calling any zone underserved?"),
+    }
+
+
+def gap_insights(db_id, cat):
+    """Extra insight text and build parameters for the gap-closure charts. Every number comes from a
+    governed metric (catalogue formula) or from a derived model built with the governed_metric macro."""
+    W = "pickup_date >= '2024-10-01' and pickup_date < '2025-04-01'"
+    f = lambda x: f"{x:,.0f}"
+    mo = q(db_id, f"""select pickup_month, {M(cat,'trips')} as trips, {M(cat,'valid_trip_rate')} as vtr
+                      from analytics.trips where {W} group by 1 order by 1""")
+    prev_m, last_m = str(mo[-2]["pickup_month"])[:10], str(mo[-1]["pickup_month"])[:10]
+    bm = q(db_id, f"""select pickup_borough, pickup_month, {M(cat,'trips')} as trips from analytics.trips
+                      where pickup_month in ('{prev_m}', '{last_m}') group by 1, 2""")
+    bc = [{"pickup_borough": b,
+           "last": sum(r["trips"] for r in bm if r["pickup_borough"] == b and str(r["pickup_month"])[:10] == last_m),
+           "prev": sum(r["trips"] for r in bm if r["pickup_borough"] == b and str(r["pickup_month"])[:10] == prev_m)}
+          for b in sorted({r["pickup_borough"] for r in bm})]
+    total_change = sum(r["last"] - r["prev"] for r in bc) or 1
+    bc = sorted(bc, key=lambda r: abs(r["last"] - r["prev"]), reverse=True)
+    contrib = ", ".join(f"{r['pickup_borough']} {r['last'] - r['prev']:+,.0f} ({100 * (r['last'] - r['prev']) / total_change:.0f}%)"
+                        for r in bc[:3])
+    ex = q(db_id, "select * from analytics.exclusion_impact order by source_month desc limit 1")[0]
+    base_m = q(db_id, """select period_start, vs_baseline_pct, baseline_signal from analytics.demand_vs_baseline
+                         where period_grain = 'month' and baseline_periods = 3 order by period_start""")
+    weeks = q(db_id, """select period_start, vs_baseline_pct from analytics.demand_vs_baseline
+                        where period_grain = 'week' and baseline_periods = 4 order by vs_baseline_pct asc""")
+    n_below = sum(1 for w in weeks if w["vs_baseline_pct"] is not None and w["vs_baseline_pct"] < -10)
+    grow = q(db_id, """select zone, borough, trips_change_pct, revenue_change_pct, growth_gap_pts, trips_recent
+                       from analytics.zone_growth where zone_role = 'pickup' and meets_min_sample
+                       and trips_change_pct > 0 and growth_gap_pts > 0 order by growth_gap_pts desc limit 3""")
+    drop_up = q(db_id, """select zone, trips_change_pct from analytics.zone_growth where zone_role = 'dropoff'
+                          and meets_min_sample order by trips_change_pct desc limit 1""")[0]
+    drop_down = q(db_id, """select zone, trips_change_pct from analytics.zone_growth where zone_role = 'dropoff'
+                            and meets_min_sample order by trips_change_pct asc limit 1""")[0]
+    periods = q(db_id, "select prior_period, recent_period from analytics.zone_growth limit 1")[0]
+    top_zones = [r["pickup_zone"] for r in q(db_id, f"""select pickup_zone, {M(cat,'trips')} as trips from analytics.trips
+                                                       where {W} group by 1 order by 2 desc limit 6""")]
+    tip_hr = q(db_id, f"""select pickup_hour, {M(cat,'tip_rate')} as tr from analytics.trips where {W}
+                          group by 1 order by 2 desc""")
+    tip_boro = q(db_id, f"""select pickup_borough, {M(cat,'tip_rate')} as tr from analytics.trips where {W}
+                            and pickup_borough in ('Manhattan','Queens','Brooklyn','Bronx') group by 1 order by 2 desc""")
+    vtr_pay = q(db_id, f"""select payment_type_name, {M(cat,'valid_trip_rate')} as v from analytics.trips where {W}
+                           group by 1 order by 2 asc limit 1""")[0]
+    vtr_boro = q(db_id, f"""select pickup_borough, {M(cat,'valid_trip_rate')} as v from analytics.trips where {W}
+                            and pickup_borough in ('Manhattan','Queens','Brooklyn','Bronx','Staten Island')
+                            group by 1 order by 2 asc limit 1""")[0]
+    gate = q(db_id, "select decision, count(*) as n from analytics.month_quality_gate group by 1 order by 2 desc")
+    tpah = q(db_id, f"""select day_type, pickup_hour, {M(cat,'trips_per_active_hour')} as t from analytics.trips
+                        where {W} and day_type = 'Weekend' group by 1, 2 order by 3 desc limit 1""")[0]
+    latest_base = base_m[-1] if base_m else None
+    g0 = grow[0] if grow else None
+    pct = lambda r: f"{100 * r:.1f}%"
+    return {
+        "months": (prev_m, last_m), "top_zones": top_zones,
+        "exec": (f"\n\n**Borough contribution to the {last_m[:7]} vs {prev_m[:7]} change** ({total_change:+,.0f} trips): "
+                 f"{contrib}. **Before vs after exclusions ({str(ex['source_month'])[:7]}):** {f(ex['trips_all_records'])} "
+                 f"records loaded, {f(ex['trips_governed'])} governed trips after excluding invalid records, "
+                 f"{f(ex['trips_valid_only'])} if suspicious records were also excluded. Excluding invalid records changes "
+                 f"revenue by **{float(ex['revenue_effect_of_exclusions_pct']):+.2f}%**, because many invalid records carry negative amounts. "
+                 f"Valid-trip rate fell from {pct(mo[0]['vtr'])} ({str(mo[0]['pickup_month'])[:7]}) to {pct(mo[-1]['vtr'])}."),
+        "demand": (f" **Against the prior-three-month baseline**, " +
+                   ", ".join(f"{str(b['period_start'])[:7]} {float(b['vs_baseline_pct']):+.1f}%" for b in base_m) +
+                   (f" ({latest_base['baseline_signal'].lower()} in {str(latest_base['period_start'])[:7]})" if latest_base else "") +
+                   f". {n_below} complete weeks fell more than 10% below their prior-four-week baseline; the deepest was the week of "
+                   f"**{str(weeks[0]['period_start'])[:10]}** ({float(weeks[0]['vs_baseline_pct']):+.1f}%), a holiday week."
+                   if weeks else ""),
+        "geo": (f" Comparing {periods['recent_period']} with {periods['prior_period']} (zones with at least 100 sampled "
+                f"valid trips in each period), the fastest-growing drop-off zone is **{drop_up['zone']}** "
+                f"({float(drop_up['trips_change_pct']):+.1f}%) and the fastest-declining is **{drop_down['zone']}** "
+                f"({float(drop_down['trips_change_pct']):+.1f}%); winter seasonality and the congestion fee affect both periods."),
+        "fare": (f" Card tip rate is highest at **{tip_hr[0]['pickup_hour']:02d}:00** ({pct(tip_hr[0]['tr'])}) and lowest at "
+                 f"**{tip_hr[-1]['pickup_hour']:02d}:00** ({pct(tip_hr[-1]['tr'])}); by borough it ranges from "
+                 f"{tip_boro[0]['pickup_borough']} {pct(tip_boro[0]['tr'])} to {tip_boro[-1]['pickup_borough']} {pct(tip_boro[-1]['tr'])}. "
+                 f"Tip rate by payment type is only observable for card: cash tips are never recorded."),
+        "quality": (f" Lowest valid-trip rate by payment type: **{vtr_pay['payment_type_name']}** ({pct(vtr_pay['v'])}); by "
+                    f"borough: **{vtr_boro['pickup_borough']}** ({pct(vtr_boro['v'])}). Month quality gate: " +
+                    ", ".join(f"{g['n']} month(s) '{g['decision']}'" for g in gate) + "."),
+        "action_plan": (
+            "#### Action plan for next month (evidence-backed)\n"
+            f"1. **Centre weekend capacity on the {tpah['pickup_hour']:02d}:00 peak and plan for spring demand.** Evidence: "
+            + (f"{str(latest_base['period_start'])[:7]} trips were {float(latest_base['vs_baseline_pct']):+.1f}% against the "
+               f"prior-three-month baseline ({latest_base['baseline_signal'].lower()}); " if latest_base else "")
+            + f"weekend trips per active hour peak at {tpah['pickup_hour']:02d}:00 (~{f(tpah['t'])}). "
+            f"*Follow-up analysis:* when the next month lands, check Demand Rhythm's monthly baseline chart and "
+            f"trips per active hour by hour; keep the extra capacity only if the month stays within or above baseline.\n"
+            f"2. **Review the data feed before using recent months for fare policy.** Evidence: valid-trip rate fell from "
+            f"{pct(mo[0]['vtr'])} in {str(mo[0]['pickup_month'])[:7]} to {pct(mo[-1]['vtr'])} in {str(mo[-1]['pickup_month'])[:7]} "
+            f"(still above the 90% pause threshold); lowest by payment type is {vtr_pay['payment_type_name']} ({pct(vtr_pay['v'])}). "
+            f"*Follow-up analysis:* Dashboard 5 'Valid-trip rate by vendor and month' and 'Excluded records by reason' to see whether one "
+            f"vendor or one rule drives the decline; pause if the month quality gate shows PAUSE.\n"
+            + (f"3. **Investigate zones where demand grew faster than revenue.** Evidence: {g0['zone']} ({g0['borough']}) pickups grew "
+               f"{float(g0['trips_change_pct']):+.1f}% but revenue only {float(g0['revenue_change_pct']):+.1f}% "
+               f"({float(g0['growth_gap_pts']):.1f} points gap, {periods['recent_period']} vs {periods['prior_period']})"
+               + (", followed by " + ", ".join(f"{r['zone']} ({float(r['growth_gap_pts']):.1f} pts)" for r in grow[1:]) if len(grow) > 1 else "")
+               + ". *Follow-up analysis:* compare these zones' routes, fare bands and revenue per mile on Dashboards 3 and 4 to "
+               "separate shorter trips from lower fares before changing pricing or dispatch.\n" if g0 else "")
+            + "\n<small>Numbers generated from governed metrics (analytics.metric_catalogue, analytics.zone_growth, "
+              "analytics.demand_vs_baseline) when this dashboard was built. Volumes are estimates from a 10% sample.</small>"),
     }
 
 
@@ -257,7 +378,7 @@ def native_filters(trips_id, chart_ids):
             flt("Day type", "filter_select", "day_type"), flt("Payment type", "filter_select", "payment_type_name")]
 
 
-def build_dashboard(title, slug, question, insight, next_q, chart_rows, ids, metrics_used):
+def build_dashboard(title, slug, question, insight, next_q, chart_rows, ids, metrics_used, extra_md=None):
     old = ss.find_dashboard(slug)
     if old:
         for c in ss.get(f"/api/v1/dashboard/{old['id']}/charts")["result"]:
@@ -279,6 +400,8 @@ def build_dashboard(title, slug, question, insight, next_q, chart_rows, ids, met
             chart_ids.append(cid)
             built.append(("chart", (cid, name), w, h))
         rows.append(built)
+    if extra_md:
+        rows.append([("markdown", extra_md, 12, 50)])
     fresh_id = ss.create_chart(f"{title}: last refreshed", ids["fresh"],
                                raw(["last_refreshed_at", "latest_source_month", "latest_month_completeness",
                                     "data_start_date", "data_end_date"], 1), [dash_id])
@@ -308,9 +431,29 @@ def main():
         "health": ensure_dataset(db_id, "pipeline_health", "Operational signals per Airflow run."),
         "kpis": ensure_dataset(db_id, "monthly_kpis", "Reference governed KPIs by month."),
         "catalogue": ensure_dataset(db_id, "metric_catalogue", "Governed metric definitions."),
+        # derived models built from the governed formulas (dbt governed_metric macro)
+        "growth": ensure_dataset(db_id, "zone_growth", "Governed trips and revenue by zone, latest 3 months vs prior 3."),
+        "baseline": ensure_dataset(db_id, "demand_vs_baseline",
+                                   "Governed trips per month / complete week vs the prior 3-month / 4-week average.",
+                                   [{"metric_name": "period_trips", "expression": "SUM(trips)",
+                                     "verbose_name": "Trips (governed)", "d3format": ",.0f"},
+                                    {"metric_name": "period_baseline", "expression": "SUM(baseline_trips)",
+                                     "verbose_name": "Baseline (average of previous periods)", "d3format": ",.0f"}],
+                                   "period_start"),
+        "gate": ensure_dataset(db_id, "month_quality_gate", "Batch row-count changes and the decision-pause rule."),
+        "impact": ensure_dataset(db_id, "exclusion_impact", "Metrics before and after quality exclusions."),
     }
     print("datasets", ids)
     ins = insights(db_id, cat)
+    gap = gap_insights(db_id, cat)
+    for k in ("exec", "demand", "geo", "fare", "quality"):
+        ins[k] = (ins[k][0] + gap[k], ins[k][1])
+    # the city footer now points to the evidence-backed action plan panel instead of listing actions inline
+    city_text = ins["city"][0].split(" **Top actions for next month:**")[0]
+    ins["city"] = (city_text + " **Top actions for next month:** see the evidence-backed action plan above.", ins["city"][1])
+    prev_m, last_m = gap["months"]
+    top_zones = sql_in(gap["top_zones"])
+    G = ["zone", "borough", "trips_prior", "trips_recent", "trips_change_pct", "revenue_change_pct"]
     built = {}
 
     built["exec"] = build_dashboard(
@@ -326,6 +469,13 @@ def main():
                                        "valid_trip_rate"], "pickup_month", 12, asc=True), 7, 45),
              ("Trips by borough by month (click a borough to cross-filter)", "trips",
               bar("pickup_date", ["trips"], ["pickup_borough"], "P1M", stack="Stack"), 5, 45)],
+            [("Valid-trip rate by week (data-quality trend)", "trips", line(["valid_trip_rate"], "P1W", fmt=".1%"), 6, 45),
+             (f"Borough contribution to change: {prev_m[:7]} vs {last_m[:7]}", "trips",
+              bar("pickup_borough", ["trips"], ["pickup_month"], extra=f"pickup_month in ('{prev_m}', '{last_m}')"), 6, 45)],
+            [("Before vs after quality exclusions (trips, revenue, fare by source month)", "impact",
+              sorted_raw(["source_month", "trips_all_records", "trips_governed", "trips_valid_only", "revenue_all_records",
+                          "revenue_governed", "revenue_valid_only", "avg_fare_all_records", "avg_fare_governed",
+                          "avg_fare_valid_only", "revenue_effect_of_exclusions_pct"], None, [("source_month", True)], 12), 12, 40)],
         ], ids, ["trips", "total_revenue", "avg_fare", "avg_distance", "congestion_fee_revenue", "valid_trip_rate"])
 
     built["demand"] = build_dashboard(
@@ -337,6 +487,13 @@ def main():
                   extra="pickup_borough in ('Manhattan','Queens','Brooklyn')"), 6, 50),
              ("Airport vs city trips by hour", "trips", bar("pickup_hour", ["trips"], ["is_airport_trip"]), 6, 50)],
             [("Weekly trips by day type (seasonality, holidays)", "trips", line(["trips"], "P1W", ["day_type"]), 12, 45)],
+            [("Monthly trips vs prior-three-month baseline (unusual seasonality)", "baseline",
+              no_date(bar("period_start", ["period_trips", "period_baseline"], grain="P1M", extra="period_grain = 'month'",
+                          fmt=",.0f")), 6, 50),
+             ("Falling-demand weeks: trips vs prior-four-week baseline", "baseline",
+              sorted_raw(["period_start", "trips", "baseline_trips", "vs_baseline_pct", "vs_prior_period_pct",
+                          "baseline_signal"], "period_grain = 'week' and baseline_periods = 4",
+                         [("vs_baseline_pct", True)], 25), 6, 50)],
         ], ids, ["trips", "trips_per_active_hour", "airport_trips"])
 
     built["geo"] = build_dashboard(
@@ -353,6 +510,23 @@ def main():
             [("Zone and period with longest average duration (min 200 sampled trips)", "trips",
               table(["pickup_zone", "day_part"], ["avg_duration", "avg_distance", "trips"], "avg_duration", 15,
                     having="COUNT(*) >= 200"), 12, 45)],
+            [("Fastest-growing drop-off zones (latest 3 months vs prior 3)", "growth",
+              sorted_raw(G, "zone_role = 'dropoff' and meets_min_sample", [("trips_change_pct", False)], 10), 6, 45),
+             ("Fastest-declining drop-off zones (latest 3 months vs prior 3)", "growth",
+              sorted_raw(G, "zone_role = 'dropoff' and meets_min_sample", [("trips_change_pct", True)], 10), 6, 45)],
+            [("Top routes by service period", "trips",
+              table(["day_part", "route"], ["trips", "total_revenue", "avg_fare", "revenue_per_mile"], "trips", 30,
+                    extra="pickup_zone <> dropoff_zone"), 12, 50)],
+            [("High-revenue, low-volume routes (30-300 sampled trips, highest average fare)", "trips",
+              table(["route"], ["avg_fare", "trips", "total_revenue", "revenue_per_mile"], "avg_fare", 15,
+                    extra="pickup_zone <> dropoff_zone", having="COUNT(*) BETWEEN 30 AND 300"), 6, 50),
+             ("High-volume, low revenue-per-mile routes (1,000+ sampled trips)", "trips",
+              table(["route"], ["revenue_per_mile", "trips", "avg_distance", "avg_duration"], "revenue_per_mile", 15,
+                    extra="pickup_zone <> dropoff_zone", asc=True, having="COUNT(*) >= 1000"), 6, 50)],
+            [("Average duration by hour of day, six busiest pickup zones", "trips",
+              hourly("avg_duration", "pickup_zone", extra=f"pickup_zone in ({top_zones})", fmt=",.1f"), 6, 50),
+             ("Average distance by hour of day, six busiest pickup zones", "trips",
+              hourly("avg_distance", "pickup_zone", extra=f"pickup_zone in ({top_zones})", fmt=",.2f"), 6, 50)],
         ], ids, ["trips", "total_revenue", "avg_fare", "revenue_per_mile", "avg_duration", "airport_trips"])
 
     built["fare"] = build_dashboard(
@@ -366,6 +540,14 @@ def main():
               table(["rate_code_name"], ["trips", "avg_fare", "avg_distance", "avg_duration", "revenue_per_mile"], "trips", 10), 6, 45),
              ("Congestion fee revenue by week (from 5 Jan 2025)", "trips",
               bar("pickup_date", ["congestion_fee_revenue"], grain="P1W", fmt="$,.0f"), 6, 45)],
+            [("Tip rate by hour of day (card trips)", "trips", bar("pickup_hour", ["tip_rate"], fmt=".1%"), 6, 45),
+             ("Tip rate by pickup borough (card trips)", "trips",
+              bar("pickup_borough", ["tip_rate"], extra="pickup_borough not in ('Unknown','N/A')", fmt=".1%",
+                  horizontal=True), 6, 45)],
+            [("Short vs long trips by payment type (share of trips)", "trips",
+              bar("distance_band", ["trips"], ["payment_type_name"], stack="Expand"), 6, 45),
+             ("Payment type: volume, fare, distance, duration (tips recorded for card only)", "trips",
+              table(["payment_type_name"], ["trips", "avg_fare", "avg_distance", "avg_duration"], "trips", 10), 6, 45)],
         ], ids, ["avg_fare", "avg_tip", "tip_rate", "trips", "avg_distance", "avg_duration", "revenue_per_mile",
                  "congestion_fee_revenue"])
 
@@ -386,6 +568,15 @@ def main():
                     having="COUNT(*) >= 30"), 6, 45),
              ("Pipeline health signals (Airflow)", "health",
               raw(["recorded_at", "signal", "value", "threshold", "status", "detail"], 30), 6, 45)],
+            [("Valid-trip rate by pickup borough", "trips",
+              bar("pickup_borough", ["valid_trip_rate"], fmt=".1%", horizontal=True), 4, 45),
+             ("Valid-trip rate by payment type", "trips",
+              bar("payment_type_name", ["valid_trip_rate"], fmt=".1%", horizontal=True), 4, 45),
+             ("Valid-trip rate by month", "trips", bar("pickup_date", ["valid_trip_rate"], grain="P1M", fmt=".1%"), 4, 45)],
+            [("Month quality gate: batch row-count change and pause decision", "gate",
+              sorted_raw(["source_month", "bronze_rows", "bronze_rows_per_day", "rows_per_day_change_pct", "row_count_alert",
+                          "valid_trip_rate", "valid_trip_rate_threshold", "row_counts_reconcile", "decision"], None,
+                         [("source_month", True)], 12), 12, 40)],
         ], ids, ["valid_trip_rate", "avg_duration", "avg_distance", "trips"])
 
     built["city"] = build_dashboard(
@@ -398,7 +589,11 @@ def main():
                     extra="pickup_borough not in ('Unknown','N/A','EWR')", asc=True), 6, 50),
              ("Estimated CO2 by pickup borough (ESTIMATE, 0.40 kg/mile)", "trips",
               bar("pickup_borough", ["est_co2_kg"], fmt=",.0f", horizontal=True), 6, 50)],
-        ], ids, ["airport_trips", "trips", "total_revenue", "revenue_per_mile", "est_co2_kg"])
+            [("Zones where demand grew faster than revenue (pickups, latest 3 months vs prior 3)", "growth",
+              sorted_raw(G + ["growth_gap_pts", "revenue_per_mile_prior", "revenue_per_mile_recent"],
+                         "zone_role = 'pickup' and meets_min_sample and trips_change_pct > 0 and growth_gap_pts > 0",
+                         [("growth_gap_pts", False)], 15), 12, 45)],
+        ], ids, ["airport_trips", "trips", "total_revenue", "revenue_per_mile", "est_co2_kg"], extra_md=gap["action_plan"])
 
     # Q6.4 consistency evidence: one saved chart reproducing a catalogue metric for one month
     for c in ss.get("/api/v1/chart/", params={"q": "(filters:!((col:slice_name,opr:sw,value:'Consistency check')),page_size:100)"})["result"]:

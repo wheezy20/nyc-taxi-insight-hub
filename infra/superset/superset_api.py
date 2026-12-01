@@ -119,8 +119,12 @@ def build_query_context(dataset_id, fd):
         else:
             filters.append({"col": f["subject"], "op": f["operator"], "val": f.get("comparator")})
     order = fd.get("timeseries_limit_metric") or (metrics[0] if metrics else None)
+    orderby = [[order, not fd.get("order_desc", True)]] if order and viz == "table" else []
+    if viz == "table" and fd.get("query_mode") == "raw" and fd.get("order_by_cols"):
+        # raw tables: same ordering the Superset UI applies (order_by_cols = ['["col", ascending]', ...])
+        orderby = [json.loads(o) for o in fd["order_by_cols"]]
     q = {"columns": columns, "metrics": metrics, "filters": filters, "extras": extras,
-         "row_limit": fd.get("row_limit", 10000), "orderby": [[order, False]] if order and viz == "table" else [],
+         "row_limit": fd.get("row_limit", 10000), "orderby": orderby,
          "time_range": next((f["val"] for f in filters if f["op"] == "TEMPORAL_RANGE"), "No filter"),
          "granularity": next((f["col"] for f in filters if f["op"] == "TEMPORAL_RANGE"), None)}
     return {"datasource": {"id": dataset_id, "type": "table"}, "force": False, "queries": [q],

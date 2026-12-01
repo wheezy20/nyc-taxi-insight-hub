@@ -17,8 +17,8 @@ docker compose cp app:/tmp/eval/. tests/eval/
 
 | Test | What it proves | Command |
 |---|---|---|
-| dbt (56 tests) | keys, relationships, accepted values, business assertions, reconciliation, freshness | `docker compose exec airflow-scheduler bash -c "cd /opt/dbt && dbt build --profiles-dir ."` |
-| `tests/unit/test_assistant_guardrails.py` (25) | unknown metrics, invalid filters/values, out-of-range and reversed dates, conflicting filters, malformed output, SQL policy (DROP, other schemas, multi-statement, UPDATE, joins to silver), guard regression F1, narrative number check | `pytest tests/unit/test_assistant_guardrails.py` |
+| dbt (77 tests) | keys, relationships, accepted values, business assertions, reconciliation, freshness | `docker compose exec airflow-scheduler bash -c "cd /opt/dbt && dbt build --profiles-dir ."` |
+| `tests/unit/test_assistant_guardrails.py` (28) | unknown metrics, invalid filters/values, out-of-range and reversed dates, conflicting filters, malformed output, SQL policy (DROP, other schemas, multi-statement, UPDATE, joins to silver), guard regression F1, narrative number check | `pytest tests/unit/test_assistant_guardrails.py` |
 | `tests/unit/test_airflow_dag.py` (4) | DAG imports, no overlapping runs, publish gated on tests, task order, retries | inside the Airflow container: `pytest tests/unit/test_airflow_dag.py` |
 | `tests/test_e2e_smoke.py` (3) | **end-to-end smoke test**: stack is up, the assistant's March 2025 trips equal `analytics.monthly_kpis` exactly, injection refused | `APP_URL=http://localhost:8000 PGHOST=localhost AI_READER_PASSWORD=... pytest tests/test_e2e_smoke.py` |
 
@@ -28,6 +28,15 @@ tests/unit/test_assistant_guardrails.py  25 passed in 0.19s
 tests/test_e2e_smoke.py                   3 passed in 0.09s
 tests/unit/test_airflow_dag.py            4 passed in 1.51s
 dbt build                                 PASS=79 WARN=0 ERROR=0 SKIP=0 TOTAL=79
+```
+
+Re-run on the real data on 1 Dec 2026, after the dashboard gap-closure models were added (pytest inside the app and Airflow containers):
+```
+tests/unit/test_assistant_guardrails.py  28 passed in 0.19s
+tests/unit/test_airflow_dag.py            4 passed in 0.84s
+tests/test_e2e_smoke.py                   3 passed in 2.33s
+dbt build                                 PASS=105 WARN=0 ERROR=0 SKIP=0 TOTAL=105   (23 models, 5 seeds, 77 data tests)
+infra/superset/audit_dashboards.py        61 charts checked, 0 failed
 ```
 
 ## Observed failure and specific improvement

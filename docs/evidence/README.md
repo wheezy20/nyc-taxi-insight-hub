@@ -29,3 +29,5 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Q10 | q10_f3_narrative_withheld_million.png | failure F3: correct narrative withheld by over-strict number check |
 | Ops (optional) | ops_prometheus_targets_all_up.png | Prometheus targets all UP: cadvisor, 11 compose containers, postgres exporter |
 | Ops (optional) | ops_grafana_platform_health.png | Grafana Platform health dashboard: Postgres up, CPU and memory per service, memory vs limits, connections |
+| Q7 / Q11 | q11_rls_rule.png | Superset row-level security rule: Manhattan pickups only, pickup_borough = 'Manhattan' |
+| Q7 / Q11 | q11_rls_manhattan_view.png | Logged in as manhattan_analyst (incognito): Geography dashboard shows Manhattan pickups only, borough filter has 1 option |

@@ -23,7 +23,7 @@ flowchart LR
 |---|---|---|
 | Landing zone | MinIO (S3-compatible), partitioned `yellow/year=YYYY/month=MM/`, sha256 + JSON manifests | `airflow/dags/include/ingest.py` |
 | Warehouse | PostgreSQL 16, schemas `bronze`, `silver`, `gold`, `analytics`, `ops` | `infra/postgres/init/` |
-| Transformation and tests | dbt Core 1.8 + dbt-postgres; 18 models, 5 seeds, 56 tests, MetricFlow YAML | `dbt/` |
+| Transformation and tests | dbt Core 1.8 + dbt-postgres; 22 models (+ MetricFlow time spine), 5 seeds, 77 tests, MetricFlow YAML | `dbt/` |
 | Orchestration | Apache Airflow 2.10, monthly, publish gate, signals | `airflow/dags/nyc_taxi_pipeline.py` |
 | BI | Apache Superset 4.1, dashboards as code via REST API | `infra/superset/` |
 | AI assistant | FastAPI + Ollama + Pydantic + SQLGlot + Superset REST API | `app/` |
@@ -94,7 +94,7 @@ The model plans and explains; the database calculates. Guard, structured output,
 18-case evaluation pack, prompt-variant comparison, automated tests and observed failures with fixes: [docs/evaluation.md](docs/evaluation.md).
 
 ```bash
-pytest tests/unit/test_assistant_guardrails.py                 # 25 guardrail tests
+pytest tests/unit/test_assistant_guardrails.py                 # 28 guardrail tests
 APP_URL=http://localhost:8000 PGHOST=localhost AI_READER_PASSWORD=... pytest tests/test_e2e_smoke.py
 docker compose cp tests/eval app:/tmp/eval && docker compose exec app python /tmp/eval/run_eval.py --url http://localhost:8000
 ```

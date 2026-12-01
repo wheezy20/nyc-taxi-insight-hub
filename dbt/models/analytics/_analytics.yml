@@ -22,3 +22,67 @@ models:
           - accepted_values: {values: [true], quote: false}
   - name: monthly_kpis
     description: Governed metrics at month grain, reference values for cross-surface consistency checks.
+  # --- Added for dashboard gap closure (governed formulas via the governed_metric macro) ---
+  - name: zone_growth
+    description: >
+      Governed trips and revenue per pickup and drop-off zone, latest three loaded months vs the three
+      before (Dashboards 3 and 6). growth_gap_pts = trips growth minus revenue growth.
+    columns:
+      - name: zone_growth_key
+        data_tests: [unique, not_null]
+      - name: zone_role
+        data_tests:
+          - accepted_values: {values: ['pickup', 'dropoff']}
+      - name: trips_recent
+        data_tests:
+          - not_null
+          - expression_is_true:
+              expression: "trips_recent >= 0 and trips_prior >= 0"
+  - name: demand_vs_baseline
+    description: >
+      Governed trips per month vs the average of the previous three months, and per complete week vs the
+      previous four complete weeks (Dashboard 2: unusual seasonality and falling-demand periods).
+    columns:
+      - name: period_key
+        data_tests: [unique, not_null]
+      - name: period_grain
+        data_tests:
+          - accepted_values: {values: ['month', 'week']}
+      - name: baseline_signal
+        data_tests:
+          - not_null
+          - accepted_values: {values: ['No full baseline', 'Above baseline (>+10%)', 'Below baseline (<-10%)', 'Within +/-10%']}
+      - name: days_with_trips
+        description: Weeks are kept only when all 7 days have valid trips inside the loaded window.
+        data_tests:
+          - expression_is_true:
+              expression: "days_with_trips = 7"
+              where: "period_grain = 'week'"
+  - name: month_quality_gate
+    description: >
+      Per source month: loaded rows per day vs the prior month (unexpected batch changes) and the
+      decision-pause rule (valid-trip rate < 90%, unreconciled rows, or row-count alert). Dashboard 5.
+    columns:
+      - name: source_month
+        data_tests: [unique, not_null]
+      - name: decision
+        data_tests:
+          - not_null
+          - accepted_values: {values: ['PAUSE: valid-trip rate below 90%', 'PAUSE: row counts do not reconcile',
+                                       'REVIEW: row count per day changed more than 25%', 'OK: use for decisions']}
+      - name: valid_trip_rate
+        data_tests:
+          - not_null
+          - expression_is_true:
+              expression: "valid_trip_rate between 0 and 1"
+  - name: exclusion_impact
+    description: >
+      Trips, revenue and average fare per source month for all records, governed (invalid excluded) and
+      valid-only (suspicious also excluded). Dashboard 1 before/after view.
+    columns:
+      - name: source_month
+        data_tests: [unique, not_null]
+      - name: trips_all_records
+        data_tests:
+          - expression_is_true:
+              expression: "trips_all_records >= trips_governed and trips_governed >= trips_valid_only"
