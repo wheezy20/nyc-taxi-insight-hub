@@ -112,3 +112,86 @@ def test_ranking_over_time_orders_by_metric():   # failure F5: "which month had 
     trend = plan(metrics=["trips"], group_by=["week"], limit=30).model_copy(update={"intent": "trend"})
     sql, _ = build_sql(trend, CAT, (date(2024, 10, 1), date(2025, 4, 1)))
     assert "order by 1" in sql
+
+
+# ---- F7: narrative mis-attribution (regression cases from the 1 Dec 2026 audit, real result rows) -----------
+F7_JFK_ROWS = [
+    {"pickup_zone": "JFK Airport", "trips": 117650.0, "total_revenue": 9429064.2, "trips_previous": 137490.0,
+     "trips_change": -19840.0, "trips_change_pct": -14.43, "total_revenue_previous": 11076675.4,
+     "total_revenue_change": -1647611.2, "total_revenue_change_pct": -14.87},
+    {"pickup_zone": "Times Sq/Theatre District", "trips": 107740.0, "trips_change_pct": -10.01,
+     "total_revenue_change": -365201.8},
+    {"pickup_zone": "Upper East Side North", "trips": 143100.0, "trips_change_pct": -5.29,
+     "total_revenue_change": -87025.8},
+    {"pickup_zone": "Midtown Center", "trips": 155360.0, "trips_change_pct": -4.74,
+     "total_revenue_change": -167586.6},
+    {"pickup_zone": "Penn Station/Madison Sq West", "trips": 108160.0, "total_revenue_change": -173902.7},
+]
+F7_BROOKLYN_ROWS = [
+    {"pickup_zone": "Fort Greene", "trips": 120.0, "total_revenue": 2948.0, "trips_previous": 190.0,
+     "trips_change": -70.0, "trips_change_pct": -36.84, "total_revenue_change": -598.0},
+    {"pickup_zone": "Cobble Hill", "trips": 40.0, "total_revenue": 477.0, "trips_previous": 70.0,
+     "trips_change": -30.0, "trips_change_pct": -42.86, "total_revenue_change": -1568.0},
+    {"pickup_zone": "Bushwick South", "trips": 20.0, "total_revenue_change": -902.0, "total_revenue_change_pct": -72.98},
+    {"pickup_zone": "Bushwick North", "trips": 20.0, "total_revenue_change": 98.0, "total_revenue_change_pct": 25.32},
+]
+
+
+def test_f7_wrong_magnitude_withheld():
+    """'$164,761.20' passed v1 because it was within 5% of another zone's -167,586.6; true value -1,647,611.20."""
+    prov = {"source_period": ["2025-02-01", "2025-02-28"], "filters": []}
+    text = ("The biggest drop in trips last month was in the 'JFK Airport' zone with 117,650 trips compared to "
+            "137,490 the previous month, a -14.43% decrease. Revenue in this zone dropped by $164,761.20, "
+            "representing a -14.87% decrease.")
+    assert unsupported_numbers(text, {"rows": F7_JFK_ROWS}, prov) == ["$164,761.20"]
+
+
+def test_f7_correct_narrative_still_passes():
+    prov = {"source_period": ["2025-02-01", "2025-02-28"], "filters": []}
+    text = ("JFK Airport had the largest drop: trips fell by 19,840 (-14.43%) to 117,650, and revenue fell by "
+            "$1.6 million (-14.87%). Times Sq/Theatre District followed with 107,740 trips (-10.01%).")
+    assert unsupported_numbers(text, {"rows": F7_JFK_ROWS}, prov) == []
+
+
+def test_f7_row_swap_withheld():
+    """Cobble Hill was given Fort Greene's -70; Fort Greene was given -190 (its previous count, wrong sign)."""
+    prov = {"source_period": ["2025-03-01", "2025-03-31"], "filters": [{"field": "pickup_borough", "values": ["Brooklyn"]}]}
+    text = ("In Brooklyn, pickup zones with the biggest drop in trips last month were Cobble Hill (-70 trips, "
+            "-42.86%) and Fort Greene (-190 trips, -36.84%). Other zones with notable drops include Bushwick "
+            "North (-98 revenue, 25.32%).")
+    bad = unsupported_numbers(text, {"rows": F7_BROOKLYN_ROWS}, prov)
+    assert "-70" in bad and "-190" in bad and "-98" in bad
+    assert "-42.86%" not in bad and "-36.84%" not in bad
+    ok = "Fort Greene lost 70 trips (-36.84%) and Cobble Hill lost 30 (-42.86%)."
+    assert unsupported_numbers("Fort Greene had 70 fewer trips and $598 less revenue.", {"rows": F7_BROOKLYN_ROWS}, prov) == []
+    assert unsupported_numbers(ok, {"rows": F7_BROOKLYN_ROWS}, prov) == []
+
+
+def test_x100_only_with_percent_sign():
+    prov = {"source_period": ["2025-03-01", "2025-03-31"], "filters": []}
+    result = {"rows": [{"tip_rate": 0.153}]}
+    assert unsupported_numbers("Card tip rate was 15.3% in March 2025.", result, prov) == []
+    assert unsupported_numbers("Card tip rate was 15.3 in March 2025.", result, prov) == ["15.3"]
+
+
+# ---- F8: in-session filter conflict ----------------------------------------------------------------------
+def test_f8_contradictory_payment_types_in_question():
+    from llm import filter_conflicts
+    q = "How many trips were paid by cash, but only show card-paid trips, in March 2025?"
+    # what the planner produced in the audit: Cash kept, card silently dropped, Brooklyn inherited from context
+    plan_filters = [{"field": "payment_type", "values": ["Cash"]}, {"field": "pickup_borough", "values": ["Brooklyn"]}]
+    ctx = {"filters": [{"field": "pickup_borough", "values": ["Brooklyn"]}]}
+    assert filter_conflicts(q, plan_filters, ctx)
+    both = [{"field": "payment_type", "values": ["Cash", "Credit card"]}]
+    assert filter_conflicts("Trips paid by cash or card in March 2025", both, None) == []
+
+
+def test_f8_followup_contradicts_active_filter():
+    from llm import filter_conflicts
+    ctx = {"filters": [{"field": "payment_type", "values": ["Cash"]}]}
+    new = [{"field": "payment_type", "values": ["Credit card"]}]
+    assert filter_conflicts("Now card trips", new, ctx)                       # ask, do not combine/replace silently
+    assert filter_conflicts("Show card trips instead", new, ctx) == []        # explicit replacement is allowed
+    # explicit replacement that the planner ignored (live case 1 Dec: kept Cash) must not be answered
+    assert filter_conflicts("Replace with card trips", [{"field": "payment_type", "values": ["Cash"]}], ctx)
+    assert filter_conflicts("Only Manhattan", [{"field": "pickup_borough", "values": ["Manhattan"]}], ctx) == []

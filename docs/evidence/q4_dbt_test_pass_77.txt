@@ -1,0 +1,13 @@
+# dbt test, 1 Dec 2026 10:23 (tail of console output, pasted from the terminal)
+# docker compose exec airflow-scheduler bash -c "cd /opt/dbt && dbt test --profiles-dir ."
+10:23:55  77 of 77 START test unique_zone_growth_zone_growth_key ......................... [RUN]
+10:23:55  77 of 77 PASS unique_zone_growth_zone_growth_key ............................... [PASS in 0.01s]
+10:23:56  71 of 77 PASS unique_fct_trip_source_row_id .................................... [PASS in 1.82s]
+10:23:57  74 of 77 PASS unique_slv_trips_source_row_id ................................... [PASS in 2.22s]
+10:23:57  76 of 77 PASS unique_trips_trip_key ............................................ [PASS in 2.19s]
+10:23:57  
+10:23:57  Finished running 77 data tests in 0 hours 0 minutes and 6.50 seconds (6.50s).
+10:23:57  
+10:23:57  Completed successfully
+10:23:57  
+10:23:57  Done. PASS=77 WARN=0 ERROR=0 SKIP=0 TOTAL=77

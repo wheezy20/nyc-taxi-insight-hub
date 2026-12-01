@@ -26,6 +26,7 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Q8 | q8_publish_confirm_ticked.png, q8_published_after_confirm.png | published only after explicit confirmation |
 | Q9 | q9_answer_march_trips_provenance.png | answer with provenance, governed SQL, plan |
 | Q9 / Q10 | q9_followup_only_manhattan_f4_claim.png | follow-up with active filter; shows failure F4 (unsupported comparison claim) |
+| Q9 / Q10 | q9_guardrail_log_excerpt.jsonl | redacted `app/logs/assistant.jsonl` excerpt: one accepted plan + its parameterised SQL, one blocked prompt injection, one withheld narrative (F7) |
 | Q10 | q10_f3_narrative_withheld_million.png | failure F3: correct narrative withheld by over-strict number check |
 | Ops (optional) | ops_prometheus_targets_all_up.png | Prometheus targets all UP: cadvisor, 11 compose containers, postgres exporter |
 | Ops (optional) | ops_grafana_platform_health.png | Grafana Platform health dashboard: Postgres up, CPU and memory per service, memory vs limits, connections |
@@ -38,3 +39,7 @@ Screenshots taken on 30 Nov to 1 Dec 2026 on the Apple M4 iMac, real TLC data (1
 | Q13 D4 | q13_d4_tip_rate_hour_borough_short_long_payment.png | Tip rate by hour and by borough (card); short vs long trips by payment type; payment type volume, fare, distance, duration |
 | Q13 D5 | q13_d5_valid_rate_borough_payment_month_quality_gate.png | Valid-trip rate by borough, payment type and month; month quality gate with pause decision |
 | Q13 D6 | q13_d6_zone_growth_gap_action_plan.png | Zones where demand grew faster than revenue; evidence-backed action plan with follow-up analyses |
+| Q8 | q8_ai_draft_in_superset.png | AI-created draft dashboard rendered inside Superset via the REST API: Draft status badge, AI-generated DRAFT label, governed metrics and source listed |
+| Q4 | q4_dbt_lineage_bronze_to_metrics.png | dbt docs lineage (+fct_trip+): bronze.yellow_trips to stg, silver, fct_trip, analytics.trips, the analytics models, singular tests and governed metrics (generated 1 Dec, 23 models) |
+| Q4 | q4_dbt_docs_fct_trip.png | dbt docs page for fct_trip: incremental, grain description, owner, columns and tests |
+| Q4 | q4_dbt_test_pass_77.txt | Current dbt test run, 1 Dec 10:23: PASS=77 WARN=0 ERROR=0 (replaces the earlier PASS=79 build screenshot as current evidence) |

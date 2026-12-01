@@ -57,7 +57,7 @@ Each requirement is mapped to the file, table, chart or screenshot that evidence
 | dbt tests: keys, relationships, accepted values, business rules | `_gold.yml`, `_silver.yml`, `_analytics.yml`, `dbt/tests/` (77 tests); run log PASS=105 in `docs/evaluation.md` | Done |
 | Reusable macros | `money`, `surrogate_key`, `safe_divide`, `generate_schema_name`, `governed_metric`, test `expression_is_true` (`dbt/macros/`) | Done |
 | Data dictionary | `docs/data_model.md` "Data dictionary: analytics.trips" | Done |
-| Evidence screenshot | `q4_dbt_build_pass_79.png`, `q4_dbt_build_log.png` | Partial: the screenshots show the earlier PASS=79 run; the current PASS=105 run is recorded in `docs/evaluation.md` (new screenshot listed below) |
+| Evidence screenshot | `q4_dbt_test_pass_77.txt` (current test run), `q4_dbt_lineage_bronze_to_metrics.png`, `q4_dbt_docs_fct_trip.png` (docs regenerated 1 Dec); earlier `q4_dbt_build_pass_79.png` kept for history | Done |
 
 ## Q5. Orchestration and operational signals
 
@@ -117,7 +117,7 @@ Each requirement is mapped to the file, table, chart or screenshot that evidence
 |---|---|---|
 | Evaluation pack | `tests/eval/cases.json` (18 cases), `tests/eval/run_eval.py`, results for three prompt variants (`results_v1_minimal.*`, `results_v2_catalogue.*`, `results_v3_guarded.*`) | Done |
 | Prompt-variant comparison | `docs/ai_assistant.md` "Prompt variants"; `docs/evaluation.md` | Done |
-| Automated tests | 28 guardrail, 4 DAG, 3 end-to-end, 77 dbt tests: all pass (run above) | Done |
+| Automated tests | 34 guardrail, 4 DAG, 3 end-to-end, 77 dbt tests: all pass (run above) | Done |
 | Observed failures and specific fixes | `docs/evaluation.md` "Observed failure and specific improvement" (F1 onwards); `q10_f3_narrative_withheld_million.png`, `q9_followup_only_manhattan_f4_claim.png` | Done |
 | Narrative number check (unsupported claims withheld) | `unsupported_numbers` in `app/llm.py`; seen live on 1 Dec ("Model narrative withheld: it claimed a change over time...") | Done |
 

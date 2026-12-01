@@ -168,6 +168,13 @@ def ask(body: Ask):
     if plan.intent == "clarify":
         return {**resp, "status": "clarify", "message": plan.clarification_question, "active_context": sess["context"]}
 
+    # F8: never silently combine or resolve contradictory filters; ask the user instead
+    conflicts = llm.filter_conflicts(body.question, resp["plan"].get("filters"), sess["context"])
+    if conflicts:
+        audit("filter_conflict", session_id=sid, question=body.question, conflicts=conflicts)
+        return {**resp, "status": "clarify", "message": "Conflicting filters: " + "; ".join(conflicts) + ".",
+                "conflicts": conflicts, "active_context": sess["context"]}
+
     # 2. governed query
     try:
         result, prov = query.execute(plan, c)

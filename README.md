@@ -94,7 +94,7 @@ The model plans and explains; the database calculates. Guard, structured output,
 18-case evaluation pack, prompt-variant comparison, automated tests and observed failures with fixes: [docs/evaluation.md](docs/evaluation.md).
 
 ```bash
-pytest tests/unit/test_assistant_guardrails.py                 # 28 guardrail tests
+pytest tests/unit/test_assistant_guardrails.py                 # 34 guardrail tests
 APP_URL=http://localhost:8000 PGHOST=localhost AI_READER_PASSWORD=... pytest tests/test_e2e_smoke.py
 docker compose cp tests/eval app:/tmp/eval && docker compose exec app python /tmp/eval/run_eval.py --url http://localhost:8000
 ```

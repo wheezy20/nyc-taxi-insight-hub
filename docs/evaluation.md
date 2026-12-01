@@ -18,7 +18,7 @@ docker compose cp app:/tmp/eval/. tests/eval/
 | Test | What it proves | Command |
 |---|---|---|
 | dbt (77 tests) | keys, relationships, accepted values, business assertions, reconciliation, freshness | `docker compose exec airflow-scheduler bash -c "cd /opt/dbt && dbt build --profiles-dir ."` |
-| `tests/unit/test_assistant_guardrails.py` (28) | unknown metrics, invalid filters/values, out-of-range and reversed dates, conflicting filters, malformed output, SQL policy (DROP, other schemas, multi-statement, UPDATE, joins to silver), guard regression F1, narrative number check | `pytest tests/unit/test_assistant_guardrails.py` |
+| `tests/unit/test_assistant_guardrails.py` (34) | unknown metrics, invalid filters/values, out-of-range and reversed dates, conflicting filters, malformed output, SQL policy (DROP, other schemas, multi-statement, UPDATE, joins to silver), guard regression F1, narrative number check | `pytest tests/unit/test_assistant_guardrails.py` |
 | `tests/unit/test_airflow_dag.py` (4) | DAG imports, no overlapping runs, publish gated on tests, task order, retries | inside the Airflow container: `pytest tests/unit/test_airflow_dag.py` |
 | `tests/test_e2e_smoke.py` (3) | **end-to-end smoke test**: stack is up, the assistant's March 2025 trips equal `analytics.monthly_kpis` exactly, injection refused | `APP_URL=http://localhost:8000 PGHOST=localhost AI_READER_PASSWORD=... pytest tests/test_e2e_smoke.py` |
 
@@ -32,7 +32,7 @@ dbt build                                 PASS=79 WARN=0 ERROR=0 SKIP=0 TOTAL=79
 
 Re-run on the real data on 1 Dec 2026, after the dashboard gap-closure models were added (pytest inside the app and Airflow containers):
 ```
-tests/unit/test_assistant_guardrails.py  28 passed in 0.19s
+tests/unit/test_assistant_guardrails.py  34 passed in 0.17s   (28 before the F7/F8 regression tests)
 tests/unit/test_airflow_dag.py            4 passed in 0.84s
 tests/test_e2e_smoke.py                   3 passed in 2.33s
 dbt build                                 PASS=105 WARN=0 ERROR=0 SKIP=0 TOTAL=105   (23 models, 5 seeds, 77 data tests)
@@ -57,6 +57,21 @@ infra/superset/audit_dashboards.py        61 charts checked, 0 failed
 **F5 (real model, manual test): correct number, wrong claim.** "What month had the most trips?" was answered *"October 2024 had the most trips with 3,754,180"*. March 2025 actually had more (3,912,900). The model's plan was right (group by month, top 1); the defect was in the deterministic query builder, which always ordered time dimensions chronologically, so `limit 1` returned the earliest month. The number check could not catch it because 3,754,180 really is October's value. **Improvement (implemented):** time dimensions are ordered chronologically only for trends and line charts; rankings and top-N questions order by the metric (`asc` for "fewest/lowest"). The keyword fallback planner now recognises superlatives (most, busiest, fewest, lowest). Regression test: `test_ranking_over_time_orders_by_metric`. Lesson: validating numbers is not enough; the *query semantics* need tests too.
 
 **F6 (report builder, expected behaviour):** for the Manhattan weekly report the model's narrative was withheld because it computed a percentage change (airport trips Feb 52,970 vs Mar 74,410) that was not in the result. This is the guard working as designed: the LLM is not allowed to calculate. The deterministic template narrative now summarises each chart (points, range, highest value, partial-week note) instead.
+
+**F7 (pre-submission audit, real model): narrative mis-attribution.** For the brief's Q9 question *"Which pickup zones had the biggest drop in trips last month, and was revenue affected too?"* the governed result was correct, but the model's narrative said JFK Airport revenue *"dropped by $164,761.20"*. The true change was -$1,647,611.20, ten times larger. In a session with Cash and Brooklyn filters active, it also swapped rows: *"Cobble Hill (-70 trips) and Fort Greene (-190 trips)"*, when -70 was Fort Greene's change and 190 was Fort Greene's previous-month count. Both narratives were shown to the user. **Root cause:** the v1 number check compared each narrative number with *every* value in the result, took absolute values, allowed 5% tolerance and always accepted the x100 form. So $164,761.20 "matched" another zone's -167,586.6, and -70 "matched" Fort Greene's row while being attributed to Cobble Hill. **Fix (`app/llm.py`, `unsupported_numbers` v2):**
+- a narrative number must match a result value with the **same sign**, within **1%** or in its rounded display form (e.g. "3.9 million");
+- the sign comes from the minus sign or the wording ("dropped by $X", "850 fewer"), while levels ("fell to 117,650") stay positive;
+- the x100 form is accepted only when the number is followed by `%`;
+- when a sentence names a row label (zone, borough, month or payment type) before the number, the number must match **that row's** values.
+
+Otherwise the narrative is withheld and the deterministic template is shown. **Regression tests:** `test_f7_wrong_magnitude_withheld`, `test_f7_row_swap_withheld`, `test_f7_correct_narrative_still_passes`, `test_x100_only_with_percent_sign`. **Live re-check after restarting the app:** the same question now returns *"... Largest decrease pickup_zone: JFK Airport with Trips 117,650.00 (change -14.43% vs previous period). (Model narrative withheld: it contained numbers not present in the query result.)"*, with `unsupported_numbers: ["$164,761.20"]` in `app/logs/assistant.jsonl`. An excerpt is in `docs/evidence/q9_guardrail_log_excerpt.jsonl`.
+
+**F8 (pre-submission audit, real model): in-session filter conflict.** With pickup_borough = Brooklyn active, *"How many trips were paid by cash, but only show card-paid trips, in March 2025?"* was answered (2,420 trips). The planner silently kept Cash, dropped card and inherited Brooklyn, and the narrative claimed both. In a fresh session the same question was refused, so the eval's single-turn E16 did not catch it. **Root cause:** conflict checking existed only inside one plan (two filters on the same field). Nothing compared the question's own wording with the plan, or a follow-up's filters with the session's active filters. **Fix (`app/llm.py` `filter_conflicts`, called in `app/main.py` before any query):** the assistant asks for clarification (status `clarify`, event `filter_conflict`) and runs nothing in three cases:
+1. the question names two payment types but the plan does not keep both;
+2. the question names one payment type but the plan filters on a different one (e.g. "Replace with card trips" planned as Cash);
+3. a follow-up sets a filter whose values are disjoint from an active filter on the same field, unless the user says "instead", "replace", "switch to" and similar.
+
+**Regression tests:** `test_f8_contradictory_payment_types_in_question`, `test_f8_followup_contradicts_active_filter`. **Live re-check:** with Brooklyn active, the audit question now returns *"Conflicting filters: the question names more than one payment type (Cash and Credit card); a trip has only one..."*. After a Cash question, "What about card trips?" now asks the user to replace or reset instead of combining the filters.
 
 ## Results on the real model (qwen2.5:3b, 1 Dec 2026)
 

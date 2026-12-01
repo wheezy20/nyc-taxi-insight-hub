@@ -244,30 +244,159 @@ def _numbers_in(obj):
     return out
 
 
+# ---- strict narrative number check (v2, failure F7) ------------------------------------------------
+# v1 compared every narrative number with every result value using abs() and a 5% tolerance, so a
+# number could "match" a different row's value or the opposite sign (F7: "$164,761.20" passed against
+# another zone's -167,586.6; "Cobble Hill (-70 trips)" passed although -70 belonged to Fort Greene).
+NUM2 = re.compile(r"(?P<neg>[-−])?\$?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<pct>\s?%)?"
+                  r"(?:\s*(?P<scale>million|thousand|billion|mn|bn|m|k)\b)?", re.I)
+DECLINE = re.compile(r"\b(drop(s|ped)?|fell|fall(s|ing)?|decreas\w*|declin\w*|down|lost|loss(es)?|reduc\w*|"
+                     r"shr[iu]nk\w*|lower)\b", re.I)
+LEVEL_WORDS = {"from", "to", "at", "of", "with", "had", "has", "have", "was", "were", "reached", "totalled",
+               "totaled", "total", "is", "are", "about", "approximately", "around", "only"}
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December"]
+REL_TOL = 0.01
+
+
+def _records(obj):
+    """Leaf dicts that hold at least one number (result rows, or chart-preview data points)."""
+    out = []
+    if isinstance(obj, dict):
+        nested = [v for v in obj.values() if isinstance(v, (list, dict))]
+        if any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in obj.values()):
+            out.append(obj)
+        for v in nested:
+            out += _records(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out += _records(v)
+    return out
+
+
+def _aliases(value):
+    """Names a narrative may use for a row label: the label itself, or month names for ISO dates."""
+    s = str(value).strip()
+    m = re.fullmatch(r"(\d{4})-(\d{2})(?:-\d{2})?(?:[ T].*)?", s)
+    if m:
+        name = MONTHS[int(m.group(2)) - 1]
+        return [f"{name} {m.group(1)}", f"{name[:3]} {m.group(1)}", f"{m.group(1)}-{m.group(2)}"]
+    return [s] if len(s) >= 3 and not s.replace(".", "").isdigit() else []
+
+
+def _matches(x, decimals, is_pct, scale, values):
+    """True if signed narrative number x equals one of the signed values within 1% or as its rounded display."""
+    for k in values:
+        for cand in ([k, k * 100] if is_pct else [k]):
+            if x == 0 and cand == 0:
+                return True
+            if (x < 0) != (cand < 0) or cand == 0:
+                continue
+            if scale > 1:
+                if round(cand / scale, decimals) == x or abs(x * scale - cand) <= REL_TOL * abs(cand):
+                    return True
+            elif abs(x - cand) <= REL_TOL * abs(cand) or round(cand, decimals) == x:
+                return True
+    return False
+
+
 def unsupported_numbers(text, result, provenance):
-    """Hallucination check: every number in the narrative must be traceable to the result or provenance."""
-    known = _numbers_in(result) + _numbers_in({"p": provenance.get("source_period"), "f": provenance.get("filters")})
-    known += [k * 100 for k in known] + [abs(k) for k in known]
+    """Hallucination check: every number in the narrative must match a result value with the same sign
+    (within 1%, or its rounded display form such as "3.9 million"). The x100 form (0.153 -> 15.3) is only
+    accepted when the number is followed by %. When the sentence names a row label (zone, borough, month,
+    payment type...) before the number, the number must match *that* row's values, not any row's."""
+    text = text or ""
+    # mask dates and clock times so their digits are not read as figures (positions are preserved)
+    masked = re.sub(r"\d{4}-\d{2}(-\d{2})?|\b\d{1,2}:\d{2}\b",
+                    lambda m: "x" * len(m.group(0)), text)
+    records = _records(result)
+    known = [float(v) for r in records for v in r.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    known += [float(len(result.get("rows") or []))]
+    known += _numbers_in({"p": provenance.get("source_period"), "f": provenance.get("filters")})
+    # row labels -> that row's numeric values (several rows may share an alias, e.g. weeks in one month)
+    label_values = {}
+    for r in records:
+        nums = [float(v) for v in r.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        for v in r.values():
+            if isinstance(v, str):
+                for a in _aliases(v):
+                    label_values.setdefault(a.lower(), []).extend(nums)
+    mentions = []
+    for alias in sorted(label_values, key=len, reverse=True):
+        for m in re.finditer(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", masked, re.I):
+            if not any(s <= m.start() < e for s, e, _ in mentions):
+                mentions.append((m.start(), m.end(), alias))
+    bounds = [0] + [m.end() for m in re.finditer(r"[.;!?](?=\s|$)", masked)] + [len(masked)]
+
     bad = []
-    for tok in NUM.findall(text):
-        m = re.match(r"(-?[\d.,]+)\s*([a-zA-Z]*)", tok.replace("$", "").replace("%", "").strip())
-        if not m:
-            continue
+    for m in NUM2.finditer(masked):
+        raw, num = m.group(0), m.group("num")
+        is_pct, scale = bool(m.group("pct")), SCALE.get((m.group("scale") or "").lower(), 1)
         try:
-            x = abs(float(m.group(1).replace(",", "").rstrip(".")))
+            x = float(num.replace(",", ""))
         except ValueError:
             continue
-        mult = SCALE.get(m.group(2).lower(), 1)
-        if mult > 1:
-            # "3.9 million" is fine if it rounds a true value (allow rounding to the stated precision)
-            if any(abs(x * mult - k) <= 0.06 * abs(k) for k in known if k):
-                continue
-            x = x * mult
-        if x < 10 and float(x).is_integer():          # small counts like "3 zones", "1st"
+        decimals = len(num.split(".")[1]) if "." in num else 0
+        plain_int = decimals == 0 and not is_pct and scale == 1 and "$" not in raw and "," not in num
+        if plain_int and (x < 10 or 1990 <= x <= 2100):        # small counts ("3 zones"), years
             continue
-        if not any(abs(x - k) <= max(0.051 * max(abs(k), 1), 0.6) for k in known):
-            bad.append(tok)
+        # sign: explicit minus, or a decline word just before a change figure ("dropped by $1,500"),
+        # or right after a percentage ("a 14% decrease"). Levels ("fell to 117,650") stay positive.
+        start = m.start()
+        sent_start = max(b for b in bounds if b <= start)
+        before = masked[max(sent_start, start - 40):start]
+        prev_word = (re.findall(r"[A-Za-z]+", before) or [""])[-1].lower()
+        negative = bool(m.group("neg"))
+        if not negative and prev_word not in LEVEL_WORDS and DECLINE.search(before):
+            negative = True
+        after = masked[m.end():m.end() + 25].strip()
+        if not negative and (DECLINE.match(after) or (is_pct and DECLINE.match(after))
+                             or re.match(r"(\w+\s+)?(fewer|less)\b", after, re.I)):
+            negative = True        # "a 14% decrease", "850 fewer trips", "$6,452 less revenue"
+        x = -x if negative else x
+        # attribution: nearest row label mentioned earlier in the same sentence
+        named = [mm for mm in mentions if sent_start <= mm[0] < start]
+        pool = label_values[max(named)[2]] if named else known
+        if not _matches(x, decimals, is_pct, scale, pool):
+            bad.append(raw.strip())
     return bad
+
+
+# ---- in-session filter conflicts (failure F8) ------------------------------------------------------
+PAYMENT_WORDS = {"Cash": r"\bcash\b", "Credit card": r"\b(credit[\s-]?cards?|cards?)(?:[\s-]?paid)?\b",
+                 "Dispute": r"\bdisput\w*", "Flex fare": r"\bflex\b", "No charge": r"\bno[\s-]charge\b"}
+REPLACE_WORDS = re.compile(r"\b(instead|replace\w*|switch(ed)?\s+to|change\w*\s+(it\s+)?to|rather\s+than|"
+                           r"remove|drop\s+the|clear)\b", re.I)
+
+
+def filter_conflicts(question, plan_filters, context=None):
+    """Return a list of human-readable conflicts, or [] when the plan can run.
+
+    1. The question names two different payment types (a trip has exactly one) but the plan kept only some
+       of them: the planner silently resolved a contradiction ("paid by cash, but only card-paid trips").
+    2. A follow-up sets a filter on a field that already has an active filter with disjoint values and the
+       user did not say to replace it ("instead", "switch to", ...): ask rather than silently combine/replace.
+    """
+    out = []
+    q = question or ""
+    pf = {f["field"]: list(f["values"]) for f in (plan_filters or [])}
+    named = [v for v, rx in PAYMENT_WORDS.items() if re.search(rx, q, re.I)]
+    if len(named) >= 2 and not set(named) <= set(pf.get("payment_type", [])):
+        out.append(f"the question names more than one payment type ({' and '.join(named)}); a trip has only one. "
+                   f"Did you mean trips paid by {' or '.join(named)}, or only one of them?")
+    elif len(named) == 1 and pf.get("payment_type") and named[0] not in pf["payment_type"]:
+        # e.g. "Replace with card trips" planned as payment_type = Cash: never answer the opposite filter
+        out.append(f"the question asks for payment_type = {named[0]} but the plan uses payment_type = "
+                   f"{'/'.join(map(str, pf['payment_type']))}. Please restate the payment type you want")
+    if context and not REPLACE_WORDS.search(q):
+        active = {f["field"]: list(f["values"]) for f in context.get("filters") or []}
+        for field, new in pf.items():
+            old = active.get(field)
+            if old and not set(map(str, new)) & set(map(str, old)):
+                out.append(f"the active filter is {field} = {'/'.join(map(str, old))} but this question asks for "
+                           f"{field} = {'/'.join(map(str, new))}. Say 'replace with {'/'.join(map(str, new))}' to "
+                           f"switch, or 'reset' to start a new analysis")
+    return out
 
 
 COMPARE = re.compile(r"\b(increas\w*|decreas\w*|ris(e|es|ing)|rose|fell|fall(s|ing)?|drop(s|ped)?|grew|grow(th|ing)?|"
