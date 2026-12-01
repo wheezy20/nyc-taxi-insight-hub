@@ -33,6 +33,10 @@ ai_reader> create table analytics.x(a int);            ERROR: cannot execute CRE
 
 The assistant has two more layers on top of the database role: a SQLGlot check that only allows one `SELECT` against `analytics.trips`, and the fact that the model never writes SQL at all (see `app/query.py`).
 
+## Row-level security in Superset
+
+Database roles isolate schemas (Superset and the assistant can only read `analytics`). On top of that, Superset applies row-level security by role: `infra/superset/setup_rls.py` creates a `Manhattan Analyst` role with read access to the certified analytics datasets and an RLS filter `pickup_borough = 'Manhattan'` on `analytics.trips`, plus a view-only demo user `manhattan_analyst`. Logged in as that user, every chart built on `trips` shows Manhattan pickups only; an admin sees all boroughs. Production would add one role per borough and map them to SSO groups. Limitation: summary datasets without a borough column (such as `monthly_kpis`) are not borough-filtered.
+
 ## Secrets and configuration
 
 * All passwords, tokens and model settings live in `.env`, which is git-ignored. `.env.example` is the committed template with placeholder values only.

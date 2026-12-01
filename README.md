@@ -107,8 +107,10 @@ docker compose cp tests/eval app:/tmp/eval && docker compose exec app python /tm
 * **Tips are card only**; CO2 is a distance-based estimate; driver earnings, wait times, cancellations and profitability cannot be measured and are refused.
 * **MetricFlow is declared and validated but not queried**; the catalogue table plus certified Superset dataset is the fallback semantic layer.
 * **Small local LLM (3B):** planning quality depends on the prompt variant. Validation means bad plans are rejected, not executed, but some valid questions may need rephrasing.
-* The assistant creates Superset drafts with the admin account; production should use a dedicated limited user. No row-level security roles are configured beyond database-level schema isolation.
+* The assistant creates Superset drafts with the admin account; production should use a dedicated limited user. Row-level security is demonstrated with one Superset role (`Manhattan Analyst`, filter `pickup_borough = 'Manhattan'` on `analytics.trips`, created by `infra/superset/setup_rls.py`); production would add one role per borough and SSO group mapping. Summary datasets without a borough column (for example `monthly_kpis`) are not borough-filtered.
 * MinIO uses a third-party maintained image without an in-container health check.
+* **No prior-year baseline.** Six months (Oct 2024 to Mar 2025) cannot support year-over-year seasonality; Demand Rhythm uses weekly and month-over-month trends and the prior-three-month baseline instead. Loading Oct 2023 to Mar 2024 would enable it.
+* **Model layering.** The brief's staging, intermediate and mart layers map to `staging` (stg_*), `silver` (intermediate: typing, flags, dedup) and `gold` plus `analytics` (marts). There is no separate folder named `intermediate`.
 
 ## 12. Future improvements
 
